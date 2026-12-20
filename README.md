@@ -1,6 +1,8 @@
-# RealSR-NCNN-Android
+# RealSR-NCNN-Android-M3E
 
 [中文说明](README_CHS.md)
+
+> This is fork of RealSR-NCNN-Android, with Material 3 Expressive UI Change. Alongside some additional changes.
 
 RealSR-NCNN-Android is an Android app for image super-resolution, built on top of
 [Waifu2x-NCNN](https://github.com/nihui/waifu2x-ncnn-vulkan),
@@ -11,18 +13,18 @@ RealSR-NCNN-Android is an Android app for image super-resolution, built on top o
 [Anime4KCPP](https://github.com/TianZerL/Anime4KCPP).
 
 The app does not collect any private information from your device.
-
-**Download:** [GitHub Releases](https://github.com/tumuyan/RealSR-NCNN-Android/releases)
+<!-- 
+**Download:** [GitHub Releases](https://github.com/tumuyan/RealSR-NCNN-Android/releases) -->
 
 ## Repository structure
 
 This repository contains three projects:
 
-1. **RealSR-NCNN-Android-CLI** — builds console programs for Android (for example, Termux). It contains 7 modules: Anime4k, MNN-SR, RealSR, RealCUGAN, SRMD, Waifu2x, and Resize.
-   - `realsr-ncnn` can use RealSR and Real-ESRGAN models in ncnn format.
-   - `mnn-sr` can use models in MNN format.
-   - `resize-ncnn` supports the classical interpolation modes `nearest`, `bilinear`, `bicubic`, `avir`, and `lancir`.
-2. **RealSR-NCNN-Android-GUI** — builds the APK with a graphical interface. It is essentially a front end for the programs built from RealSR-NCNN-Android-CLI.
+1. **RealSR-NCNN-Android-CLI** | Builds console programs for Android (for example, Termux). It contains 7 modules: Anime4k, MNN-SR, RealSR, RealCUGAN, SRMD, Waifu2x, and Resize.
+   - "realsr-ncnn" can use RealSR and Real-ESRGAN models in ncnn format.
+   - "mnn-sr" can use models in MNN format.
+   - "resize-ncnn" supports the classical interpolation modes "nearest", "bilinear", "bicubic", "avir", and "lancir".
+2. **RealSR-NCNN-Android-GUI** | Builds the APK with a graphical interface. It is essentially a front end for the programs built from RealSR-NCNN-Android-CLI.
 3. **Resize-CLI** — a demo similar to Resize-NCNN-Android-CLI, but it does not need ncnn and can be built with Visual Studio.
 
 ## How to use RealSR-NCNN-Android-GUI
@@ -39,7 +41,7 @@ There are two ways to select images:
 There are two ways to process an image:
 
 1. Choose a model, click **Run**, and wait. The photo view shows the result when processing finishes. If you like it, click **Save**.
-2. Enter a shell command. Type `help` to see the available commands.
+2. Enter a shell command. Type "help" to see the available commands.
 
 While a task is running, the progress notification includes a **Stop** action. On Android 13 and later, allow notifications so you can see progress and completion updates.
 
@@ -60,18 +62,18 @@ Since version 1.7.6, RealSR-NCNN-Android-GUI can load extra models from storage 
 
 ### Converting models to MNN format
 
-Since version 1.11, [MNN](https://github.com/alibaba/MNN) models are supported. MNN supports more models than ncnn. Since version 1.12, the `-c` parameter or the model file name can be used to configure the color space.
+Since version 1.11, [MNN](https://github.com/alibaba/MNN) models are supported. MNN supports more models than ncnn. Since version 1.12, the "-c" parameter or the model file name can be used to configure the color space.
 
 See the [MNN conversion docs](https://mnn-docs.readthedocs.io/en/latest/tools/convert.html) for details; you can convert ONNX, TFLite, TorchScript, and TensorFlow models to MNN format.
 
-1. `pip install mnn`
+1. "pip install mnn"
 2. For example, convert ONNX to MNN:
 
-   ```sh
+   """sh
    MNNConvert -f ONNX --modelFile "{onnx_path}" --MNNModel "{mnn_path}" --bizCode biz --fp16 --info --detectSparseSpeedUp
-   ```
+   """
 
-3. Rename the MNN model file so that it contains the scale, such as `4xabcdefg.mnn`, `abc-x4-def.mnn`, or `abc_4x_def.mnn`, then copy it to your custom model folder. If the file name contains `Grayscale`, `Gray2YCbCr`, `Gray2YUV`, `YCbCr`, or `YUV`, the app applies the corresponding color space.
+3. Rename the MNN model file so that it contains the scale, such as "4xabcdefg.mnn", "abc-x4-def.mnn", or "abc_4x_def.mnn", then copy it to your custom model folder. If the file name contains "Grayscale", "Gray2YCbCr", "Gray2YUV", "YCbCr", or "YUV", the app applies the corresponding color space.
 
 ### Converting PTH models to ncnn format yourself
 
@@ -81,14 +83,14 @@ You can also convert ESRGAN PTH models yourself.
 
 1. Download ESRGAN PyTorch models from [OpenModelDB](https://openmodeldb.info/) and unzip them.
 2. Download [Cupscale](https://github.com/n00mkrad/cupscale) and unzip it on your PC.
-3. Open `CupscaleData\bin\pth2ncnn` and use `pth2ncnn.exe` to convert PTH files to ncnn files.
+3. Open "CupscaleData\bin\pth2ncnn" and use "pth2ncnn.exe" to convert PTH files to ncnn files.
 4. Rename the models as shown below:
 
-   ```
+   """
    models-Real-ESRGAN-AnimeSharp  # directory name must start with models-Real- or models-ESRGAN-
    ├─x4.bin                        # model name is x[n], where n is the scale
    ├─x4.param
-   ```
+   """
 
 > This tool can only convert ESRGAN models, not Real-ESRGAN models. If there are Real-ESRGAN models with great results that need to be converted, I can help convert them manually.
 
@@ -104,13 +106,13 @@ You can also convert ESRGAN PTH models yourself.
 
 ## How to build RealSR-NCNN-Android-GUI
 
-Build `RealSR-NCNN-Android-CLI` yourself, or extract the runtime assets from the matching official release APK. For version 1.13.2, unzip the `assets/realsr` folder from the [official 1.13.2 APK](https://github.com/tumuyan/RealSR-NCNN-Android/releases/download/1.13.2/RealSR-NCNN-Android-GUI-armv8a-1.13.2.apk) into `RealSR-NCNN-Android-GUI/app/src/main/assets/realsr/`, then build with Android Studio or Gradle.
+Build "RealSR-NCNN-Android-CLI" yourself, or extract the runtime assets from the matching official release APK. For version 1.13.2, unzip the "assets/realsr" folder from the [official 1.13.2 APK](https://github.com/tumuyan/RealSR-NCNN-Android/releases/download/1.13.2/RealSR-NCNN-Android-GUI-armv8a-1.13.2.apk) into "RealSR-NCNN-Android-GUI/app/src/main/assets/realsr/", then build with Android Studio or Gradle.
 
-The folder is gitignored and contains the models, NCNN/MNN libraries, and CLI binaries (about 328 MB). The build fails early if it is missing. Older `assets.zip` archives (1.13.0 and earlier) contain different binaries, so do not mix them with the current CLI.
+The folder is gitignored and contains the models, NCNN/MNN libraries, and CLI binaries (about 328 MB). The build fails early if it is missing. Older "assets.zip" archives (1.13.0 and earlier) contain different binaries, so do not mix them with the current CLI.
 
-Release builds can be signed using Gradle properties or environment variables: `RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD`. If these are not set, an unsigned release APK is produced.
+Release builds can be signed using Gradle properties or environment variables: "RELEASE_STORE_FILE", "RELEASE_STORE_PASSWORD", "RELEASE_KEY_ALIAS", and "RELEASE_KEY_PASSWORD". If these are not set, an unsigned release APK is produced.
 
-```
+"""
 RealSR-NCNN-Android-GUI\app\src\main\assets\
 └─realsr
     │  Anime4k
@@ -193,7 +195,7 @@ RealSR-NCNN-Android-GUI\app\src\main\assets\
            up4x-denoise3x.param
            up4x-no-denoise.bin
            up4x-no-denoise.param
-```
+"""
 
 ## Limitations
 
