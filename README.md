@@ -112,7 +112,7 @@ The folder is gitignored and contains the models, NCNN/MNN libraries, and CLI bi
 
 Release builds can be signed using Gradle properties or environment variables: "RELEASE_STORE_FILE", "RELEASE_STORE_PASSWORD", "RELEASE_KEY_ALIAS", and "RELEASE_KEY_PASSWORD". If these are not set, an unsigned release APK is produced.
 
-"""
+```
 RealSR-NCNN-Android-GUI\app\src\main\assets\
 └─realsr
     │  Anime4k
@@ -195,7 +195,7 @@ RealSR-NCNN-Android-GUI\app\src\main\assets\
            up4x-denoise3x.param
            up4x-no-denoise.bin
            up4x-no-denoise.param
-"""
+```
 
 ## Limitations
 
