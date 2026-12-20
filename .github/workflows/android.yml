@@ -10,7 +10,10 @@ on:
   
 env:
   # CI_NAME: Custom CI
-  ASSETS_URL: https://github.com/tumuyan/RealSR-NCNN-Android/releases/download/1.11.1/assets.zip
+  # Use the matching official release APK as the exact runtime asset payload.
+  # Update URL and SHA256 together when bumping the bundled CLI/models.
+  RELEASE_APK_URL: https://github.com/tumuyan/RealSR-NCNN-Android/releases/download/1.13.2/RealSR-NCNN-Android-GUI-armv8a-1.13.2.apk
+  RELEASE_APK_SHA256: d7b68c2589ad1cb9a953ed8ca001f6600217dceb4ee7053bc21e8c3899c4c6e7
   NCNN_URL: https://github.com/Tencent/ncnn/releases/download/20250503/ncnn-20250503-android-vulkan-shared.zip
 
 jobs:
@@ -26,12 +29,14 @@ jobs:
       run: |
         echo $GITHUB_WORKSPACE
         pwd
-        wget $ASSETS_URL
-        wget $NCNN_URL -O ncnn-android-vulkan-shared.zip
-        mkdir -p 3rdparty
-        ls
-        unzip  -o  assets.zip -d RealSR-NCNN-Android-GUI/app/src/main/assets
-        unzip  -o  ncnn-android-vulkan-shared.zip -d 3rdparty/ncnn-android-vulkan-shared
+        wget "$RELEASE_APK_URL" -O release.apk
+        echo "$RELEASE_APK_SHA256  release.apk" | sha256sum -c -
+        wget "$NCNN_URL" -O ncnn-android-vulkan-shared.zip
+        mkdir -p 3rdparty RealSR-NCNN-Android-GUI/app/src/main/assets /tmp/release-assets
+        unzip -q -o release.apk 'assets/realsr/*' -d /tmp/release-assets
+        cp -a /tmp/release-assets/assets/realsr RealSR-NCNN-Android-GUI/app/src/main/assets/
+        test -f RealSR-NCNN-Android-GUI/app/src/main/assets/realsr/realsr-ncnn
+        unzip -o ncnn-android-vulkan-shared.zip -d 3rdparty/ncnn-android-vulkan-shared
         
 
     - name: Setup Java

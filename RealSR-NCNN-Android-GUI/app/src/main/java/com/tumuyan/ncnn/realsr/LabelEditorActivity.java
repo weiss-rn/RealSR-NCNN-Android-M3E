@@ -9,11 +9,16 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -22,11 +27,21 @@ public class LabelEditorActivity extends AppCompatActivity {
     private CommandListManager clm;
     private LabelAdapter adapter;
     private List<LabelItem> items;
+    /** 进入本界面时的原始自定义标签，用于判断本次是否有未保存的改动。 */
+    private Map<String, String> originalCustomLabels;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_label_editor);
+
+        MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        setSupportActionBar(toolbar);
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().setDisplayHomeAsUpEnabled(true);
+            getSupportActionBar().setSubtitle(R.string.labels_subtitle);
+        }
+
         setTitle(R.string.label_editor_title);
 
         // 读取 SharedPreferences 中的参数来构建 CommandListManager
@@ -54,11 +69,26 @@ public class LabelEditorActivity extends AppCompatActivity {
             items.add(new LabelItem(cmd, fp, clm.defaultLabels[i], custom));
         }
 
+        // 记录初始值，供返回时的“未保存改动”确认使用
+        originalCustomLabels = new HashMap<>();
+        for (LabelItem item : items) {
+            originalCustomLabels.put(item.fingerprint,
+                    item.customLabel == null ? "" : item.customLabel);
+        }
+
         // 设置 RecyclerView
         RecyclerView recyclerView = findViewById(R.id.recycler_labels);
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
         adapter = new LabelAdapter(items);
         recyclerView.setAdapter(adapter);
+
+        // 返回键：有未保存改动时先确认
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                handleBackOrUp();
+            }
+        });
 
         // 复制全部
         findViewById(R.id.btn_copy_all).setOnClickListener(v -> {
@@ -109,6 +139,7 @@ public class LabelEditorActivity extends AppCompatActivity {
         // 保存
         findViewById(R.id.btn_label_save).setOnClickListener(v -> {
             syncEditsFromAdapter();
+            adapter.flushEdits();
             Map<String, String> map = buildMapFromItems();
             clm.setCustomLabelMap(map);
             String json = clm.toCustomLabelJson();
@@ -120,8 +151,51 @@ public class LabelEditorActivity extends AppCompatActivity {
 
     @Override
     public void onPause() {
+        if (adapter != null) {
+            adapter.flushEdits();
+        }
         super.onPause();
         overridePendingTransition(0, android.R.anim.slide_out_right);
+    }
+
+    /** ActionBar 的 Up 按钮走与返回键相同的确认逻辑。 */
+    @Override
+    public boolean onSupportNavigateUp() {
+        handleBackOrUp();
+        return true;
+    }
+
+    private void handleBackOrUp() {
+        if (adapter != null) {
+            adapter.flushEdits();
+        }
+        if (!hasUnsavedChanges()) {
+            finish();
+            return;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setMessage(getString(R.string.label_discard_unsaved))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> finish())
+                .show();
+    }
+
+    /** 判断本次会话中是否有任何 customLabel 被修改。 */
+    private boolean hasUnsavedChanges() {
+        if (originalCustomLabels == null || items == null) {
+            return false;
+        }
+        for (LabelItem item : items) {
+            String current = item.customLabel == null ? "" : item.customLabel;
+            String original = originalCustomLabels.get(item.fingerprint);
+            if (original == null) {
+                original = "";
+            }
+            if (!current.equals(original)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

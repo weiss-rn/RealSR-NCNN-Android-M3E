@@ -1,39 +1,50 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    style="@style/Widget.RealSR.Card"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:padding="8dp">
+    android:layout_marginStart="16dp"
+    android:layout_marginTop="4dp"
+    android:layout_marginEnd="16dp"
+    android:layout_marginBottom="8dp">
 
-    <TextView
-        android:id="@+id/tv_label_command"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:maxLines="2"
-        android:singleLine="false"
-        android:textColor="#888888"
-        android:textSize="16sp" />
+        android:orientation="vertical"
+        android:padding="16dp">
 
-    <TextView
-        android:id="@+id/tv_label_default"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:singleLine="true"
-        android:textSize="16sp" />
+        <TextView
+            android:id="@+id/tv_label_default"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textAppearance="@style/TextAppearance.RealSR.TitleMedium"
+            android:textColor="@color/md_on_surface" />
 
-    <EditText
-        android:id="@+id/edit_label_custom"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@drawable/round_corner_bg"
-        android:hint="@string/label_custom_hint"
-        android:inputType="text"
-        android:maxLines="1"
-        android:padding="3dp"
-        android:singleLine="false"
-        android:textSize="16sp" />
+        <TextView
+            android:id="@+id/tv_label_command"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:maxLines="2"
+            android:textAppearance="@style/TextAppearance.RealSR.BodySmall"
+            android:textColor="@color/md_on_surface_variant" />
 
-</LinearLayout>
+        <EditText
+            android:id="@+id/edit_label_custom"
+            style="@style/Widget.RealSR.Field"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:importantForAutofill="no"
+            android:hint="@string/label_custom_hint"
+            android:inputType="text"
+            android:maxLines="1"
+            android:singleLine="true" />
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

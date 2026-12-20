@@ -27,6 +27,8 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.google.android.material.appbar.MaterialToolbar;
+
 import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -87,8 +89,11 @@ public class DirectoryProcessActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_directory_process);
 
+        MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        setSupportActionBar(toolbar);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
+            getSupportActionBar().setSubtitle(R.string.dir_subtitle);
         }
 
         cache_dir = this.getCacheDir().getAbsolutePath();
@@ -163,8 +168,8 @@ public class DirectoryProcessActivity extends AppCompatActivity {
         }
 
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, displayLabels);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                R.layout.item_spinner, displayLabels);
+        adapter.setDropDownViewResource(R.layout.item_spinner_dropdown);
         spinnerModel.setAdapter(adapter);
 
         spinnerModel.setSelection(0);
@@ -338,6 +343,13 @@ public class DirectoryProcessActivity extends AppCompatActivity {
                 isUpdatingOutputPath = true;
                 etInputDirPath.setText(path.isEmpty() ? treeUri.toString() : path);
                 isUpdatingOutputPath = false;
+                if (path.isEmpty()) {
+                    // 目录 ID 无法转换为真实文件系统路径（如云端/不透明文档），
+                    // 明确告知用户限制，而不是让 Start 按钮无故灰掉。
+                    etInputDirPath.setError(getString(R.string.dir_input_path_error));
+                } else {
+                    etInputDirPath.setError(null);
+                }
             } else if (requestCode == REQUEST_CODE_OUTPUT_DIR) {
                 outputDirUri = treeUri;
                 getContentResolver().takePersistableUriPermission(treeUri,
@@ -374,7 +386,12 @@ public class DirectoryProcessActivity extends AppCompatActivity {
         String inputPath = etInputDirPath.getText().toString().trim();
         String outputPath = etOutputDirPath.getText().toString().trim();
 
-        boolean inputValid = !inputPath.isEmpty() && new File(inputPath).exists() && new File(inputPath).isDirectory();
+        boolean isContentUri = inputPath.startsWith("content://");
+        boolean inputValid = !inputPath.isEmpty() && !isContentUri
+                && new File(inputPath).exists() && new File(inputPath).isDirectory();
+        if (isContentUri) {
+            etInputDirPath.setError(getString(R.string.dir_input_path_error));
+        }
         boolean outputValid = !outputPath.isEmpty();
 
         boolean canStart = inputValid && outputValid;
@@ -441,14 +458,15 @@ public class DirectoryProcessActivity extends AppCompatActivity {
 
         String safeInputPath = ShellUtils.escapeShellArgument(inputPath + "/");
         String safeOutputPath = ShellUtils.escapeShellArgument(outputPath);
-        String execCmd = finalCmd.replace("input.png", safeInputPath)
-                .replace("output.png", safeOutputPath);
+        String execCmd = ShellUtils.replaceArgumentValue(
+                ShellUtils.replaceArgumentValue(finalCmd, "input.png", safeInputPath),
+                "output.png", safeOutputPath);
 
         progressLog = new ProgressLogHelper();
         progressLog.reset();
         progressLog.appendLine(getString(R.string.dir_log_starting, inputPath));
         progressLog.appendLine(getString(R.string.dir_log_output_to, outputPath));
-        progressLog.appendLine("Command: " + execCmd);
+        progressLog.appendLine(getString(R.string.batch_command_prefix) + execCmd);
         tvLog.setText(progressLog.getDisplayText());
         btnStartProcess.setEnabled(false);
         btnStopProcess.setEnabled(true);
@@ -458,18 +476,27 @@ public class DirectoryProcessActivity extends AppCompatActivity {
             tvLog.setKeepScreenOn(true);
         }
 
-        processingService.startTask(execCmd, dir, notifySetting, new ImageProcessor.ProcessCallback() {
+        final ProcessingService svc = processingService;
+        final long[] taskToken = new long[1];
+        svc.startTask(execCmd, dir, notifySetting, taskToken, new ImageProcessor.ProcessCallback() {
             @Override
             public void onProgress(String line) {
                 runOnUiThread(() -> {
+                    if (!svc.isCurrentTask(taskToken[0])) return;
                     progressLog.appendLine(line);
-                    tvLog.setText(progressLog.getDisplayText());
+                    if (svc.isActiveTask(taskToken[0])) {
+                        tvLog.setText(progressLog.getDisplayText());
+                    }
                 });
             }
 
             @Override
             public void onCompleted(String result, boolean success) {
                 runOnUiThread(() -> {
+                    if (!svc.isCurrentTask(taskToken[0])) return;
+                    if (result != null && !result.trim().isEmpty()) {
+                        progressLog.appendLine(result);
+                    }
                     isProcessing = false;
                     btnStartProcess.setEnabled(true);
                     btnStopProcess.setEnabled(false);
@@ -495,6 +522,7 @@ public class DirectoryProcessActivity extends AppCompatActivity {
             @Override
             public void onError(String error) {
                 runOnUiThread(() -> {
+                    if (!svc.isCurrentTask(taskToken[0])) return;
                     isProcessing = false;
                     btnStartProcess.setEnabled(true);
                     btnStopProcess.setEnabled(false);
@@ -503,7 +531,24 @@ public class DirectoryProcessActivity extends AppCompatActivity {
                         tvLog.setKeepScreenOn(false);
                     }
 
-                    progressLog.appendLine("Error: " + error);
+                    progressLog.appendLine(getString(R.string.error_prefix) + error);
+                    tvLog.setText(progressLog.getDisplayText());
+                });
+            }
+
+            @Override
+            public void onCancelled() {
+                runOnUiThread(() -> {
+                    if (!svc.isCurrentTask(taskToken[0])) return;
+                    isProcessing = false;
+                    btnStartProcess.setEnabled(true);
+                    btnStopProcess.setEnabled(false);
+
+                    if (keepScreen) {
+                        tvLog.setKeepScreenOn(false);
+                    }
+
+                    progressLog.appendLine("\n" + getString(R.string.batch_stopped));
                     tvLog.setText(progressLog.getDisplayText());
                 });
             }
@@ -512,16 +557,8 @@ public class DirectoryProcessActivity extends AppCompatActivity {
 
     private void stopBatchProcess() {
         if (isProcessing && processingService != null) {
+            // UI 与日志清理由 ProcessCallback.onCancelled() 统一处理。
             processingService.cancelTask();
-            progressLog.appendLine("\n--- Process stopped by user ---");
-            tvLog.setText(progressLog.getDisplayText());
-            isProcessing = false;
-            btnStartProcess.setEnabled(true);
-            btnStopProcess.setEnabled(false);
-
-            if (keepScreen) {
-                tvLog.setKeepScreenOn(false);
-            }
         }
     }
 
@@ -537,7 +574,7 @@ public class DirectoryProcessActivity extends AppCompatActivity {
             return "Real-CUGAN";
         } else if (cmd.matches(".+\\s-m(\\s+)(bicubic|bilinear|nearest|avir|de-nearest).*")) {
             return cmd.replaceFirst(".+\\s-m(\\s+)(bicubic|bilinear|nearest|lancir|avir|de-nearest).*", "Classical-$2");
-        } else if (cmd.startsWith("./magick input")) {
+        } else if (cmd.startsWith("./magick") && ShellUtils.containsArgumentValue(cmd, "input.png")) {
             return "Magick";
         } else if (cmd.startsWith("./resize-ncnn")) {
             return "Resize";

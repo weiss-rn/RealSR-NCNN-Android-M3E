@@ -16,6 +16,26 @@ android {
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Release signing is configured from Gradle project properties or environment variables
+    // so that no keystore or secret is ever committed to the repository. Recognized names
+    // (looked up first as a Gradle property, then as an environment variable):
+    //   RELEASE_STORE_FILE      - path to the keystore (.jks/.keystore)
+    //   RELEASE_STORE_PASSWORD  - keystore password
+    //   RELEASE_KEY_ALIAS       - key alias
+    //   RELEASE_KEY_PASSWORD    - key password
+    // External/CI signing is also supported: leave these unset to produce an unsigned
+    // release APK that can be signed by an external tool afterwards.
+    def releaseStoreFile = project.findProperty('RELEASE_STORE_FILE') ?: System.getenv('RELEASE_STORE_FILE')
+    signingConfigs {
+        release {
+            if (releaseStoreFile) {
+                storeFile file(releaseStoreFile)
+                storePassword project.findProperty('RELEASE_STORE_PASSWORD') ?: System.getenv('RELEASE_STORE_PASSWORD')
+                keyAlias project.findProperty('RELEASE_KEY_ALIAS') ?: System.getenv('RELEASE_KEY_ALIAS')
+                keyPassword project.findProperty('RELEASE_KEY_PASSWORD') ?: System.getenv('RELEASE_KEY_PASSWORD')
+            }
+        }
+    }
 
     buildTypes {
         debug {
@@ -30,6 +50,9 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (releaseStoreFile) {
+                signingConfig signingConfigs.release
+            }
         }
     }
     android.applicationVariants.all {
@@ -57,9 +80,37 @@ dependencies {
     // Dependency 'androidx.appcompat:appcompat:1.4.1' requires API level 31
     implementation 'androidx.appcompat:appcompat:1.3.0'
     implementation 'com.google.android.material:material:1.13.0'
-    implementation 'androidx.test:monitor:1.8.0'
     testImplementation 'junit:junit:4.13.2'
-//    androidTestImplementation 'androidx.test.ext:junit:1.1.3'
-//    androidTestImplementation 'androidx.test.espresso:espresso-core:3.6.1'
+    androidTestImplementation 'androidx.test:runner:1.6.1'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test.espresso:espresso-core:3.6.1'
     implementation 'com.davemorrissey.labs:subsampling-scale-image-view-androidx:3.10.0'
+}
+
+// Guard against silently building an APK without the NCNN/MNN binaries and models.
+// The assets/realsr folder is gitignored and must be sourced from the matching
+// official release APK (or built from RealSR-NCNN-Android-CLI).
+def realsrAssetsDir = file('src/main/assets/realsr')
+def verifyRealsrRuntimeAssets = [
+        'realsr-ncnn', 'mnnsr-ncnn', 'realcugan-ncnn', 'resize-ncnn', 'srmd-ncnn', 'waifu2x-ncnn',
+        'Anime4k', 'magick', 'libncnn.so', 'libc++_shared.so', 'libomp.so', 'libMNN.so',
+        'img/PM5544.jpeg',
+        'models-Real-ESRGAN/x4.bin', 'models-Real-ESRGAN-anime/x4.bin',
+        'models-Real-ESRGANv2-anime/x2.bin', 'models-Real-ESRGANv3-anime/x2.bin',
+        'models-Real-ESRGANv3-general/x4.bin', 'models-ESRGAN-Nomos8kSC/x4.bin',
+        'models-Real-ESRGAN-SourceBook/x2.bin',
+        'models-MNN/ESRGAN-MoeSR-jp_Illustration-x4.mnn', 'models-MNN/ESRGAN-Nomos8kSC-x4.mnn',
+        'models-nose/up2x-no-denoise.bin', 'models-se/up2x-conservative.bin',
+        'models-pro/up2x-conservative.bin'
+]
+tasks.matching { it.name == 'preBuild' }.configureEach {
+    doFirst {
+        def missing = verifyRealsrRuntimeAssets.findAll { !new File(realsrAssetsDir, it).isFile() }
+        if (!missing.isEmpty()) {
+            throw new GradleException(
+                    "Missing RealSR runtime assets in ${realsrAssetsDir}. " +
+                    "Extract the assets/realsr folder from the matching official release APK " +
+                    "into app/src/main/assets/realsr before building. Missing: ${missing.join(', ')}")
+        }
+    }
 }

@@ -1,6 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="colorTextEditBorder">#6D6E78</color>
+    <!-- Dark mapping of the same Material 3 palette (neutral surfaces, tone 80 accents). -->
+    <color name="md_primary">#FFB68E</color>
+    <color name="md_on_primary">#532200</color>
+    <color name="md_primary_container">#B45309</color>
+    <color name="md_on_primary_container">#FFF1EB</color>
+    <color name="md_secondary">#FAB894</color>
+    <color name="md_on_secondary">#4E260C</color>
+    <color name="md_secondary_container">#693B20</color>
+    <color name="md_on_secondary_container">#E7A784</color>
+    <color name="md_tertiary">#9FCAFF</color>
+    <color name="md_on_tertiary">#003259</color>
+    <color name="md_tertiary_container">#0072C0</color>
+    <color name="md_on_tertiary_container">#EEF3FF</color>
+    <color name="md_error">#FFB4AB</color>
+    <color name="md_on_error">#690005</color>
+    <color name="md_error_container">#93000A</color>
+    <color name="md_on_error_container">#FFDAD6</color>
 
-    <color name="colorTextEditBorder2">#DD2C00</color>
+    <color name="md_background">#1B110C</color>
+    <color name="md_on_background">#F2DFD6</color>
+    <color name="md_surface">#1B110C</color>
+    <color name="md_on_surface">#F2DFD6</color>
+    <color name="md_surface_dim">#1B110C</color>
+    <color name="md_surface_bright">#433731</color>
+    <color name="md_surface_variant">#564338</color>
+    <color name="md_on_surface_variant">#DDC1B3</color>
+    <color name="md_surface_container_lowest">#150C08</color>
+    <color name="md_surface_container_low">#231914</color>
+    <color name="md_surface_container">#281D18</color>
+    <color name="md_surface_container_high">#332822</color>
+    <color name="md_surface_container_highest">#3E322C</color>
+    <color name="md_outline">#A48C7F</color>
+    <color name="md_outline_variant">#564338</color>
+    <color name="md_surface_inverse">#F2DFD6</color>
+    <color name="md_on_surface_inverse">#3A2E28</color>
+    <color name="md_primary_inverse">#9B4500</color>
+    <color name="md_nav_bar">#1B110C</color>
+
+    <color name="colorTextEditBorder">#A48C7F</color>
+    <color name="colorTextEditBorder2">#FFB68E</color>
 </resources>

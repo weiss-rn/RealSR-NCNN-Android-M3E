@@ -1,5 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!--
+        Material 3 color roles generated from seed #B45309 (fidelity scheme).
+        The seed comes from the amber safelight of a darkroom, the product's world.
+        Do not hand-edit individual roles; regenerate from the seed instead.
+    -->
+    <color name="md_primary">#903F00</color>
+    <color name="md_on_primary">#FFFFFF</color>
+    <color name="md_primary_container">#B45309</color>
+    <color name="md_on_primary_container">#FFF1EB</color>
+    <color name="md_secondary">#845235</color>
+    <color name="md_on_secondary">#FFFFFF</color>
+    <color name="md_secondary_container">#FDBA96</color>
+    <color name="md_on_secondary_container">#79482C</color>
+    <color name="md_tertiary">#005998</color>
+    <color name="md_on_tertiary">#FFFFFF</color>
+    <color name="md_tertiary_container">#0072C0</color>
+    <color name="md_on_tertiary_container">#EEF3FF</color>
+    <color name="md_error">#BA1A1A</color>
+    <color name="md_on_error">#FFFFFF</color>
+    <color name="md_error_container">#FFDAD6</color>
+    <color name="md_on_error_container">#93000A</color>
+
+    <color name="md_background">#FFF8F6</color>
+    <color name="md_on_background">#231914</color>
+    <color name="md_surface">#FFF8F6</color>
+    <color name="md_on_surface">#231914</color>
+    <color name="md_surface_dim">#EAD6CD</color>
+    <color name="md_surface_bright">#FFF8F6</color>
+    <color name="md_surface_variant">#FADCCE</color>
+    <color name="md_on_surface_variant">#564338</color>
+    <color name="md_surface_container_lowest">#FFFFFF</color>
+    <color name="md_surface_container_low">#FFF1EB</color>
+    <color name="md_surface_container">#FEEAE1</color>
+    <color name="md_surface_container_high">#F8E4DB</color>
+    <color name="md_surface_container_highest">#F2DFD6</color>
+    <color name="md_outline">#897267</color>
+    <color name="md_outline_variant">#DDC1B3</color>
+    <color name="md_surface_inverse">#3A2E28</color>
+    <color name="md_on_surface_inverse">#FFEDE5</color>
+    <color name="md_primary_inverse">#FFB68E</color>
+    <color name="md_nav_bar">#FFF8F6</color>
+
+    <!-- Kept for compatibility with existing drawables and older references. -->
     <color name="purple_200">#FFBB86FC</color>
     <color name="purple_500">#FF6200EE</color>
     <color name="purple_700">#FF3700B3</color>
@@ -7,6 +50,6 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
-    <color name="colorTextEditBorder">#7986CB</color>
-    <color name="colorTextEditBorder2">#FF8A65</color>
+    <color name="colorTextEditBorder">#897267</color>
+    <color name="colorTextEditBorder2">#903F00</color>
 </resources>

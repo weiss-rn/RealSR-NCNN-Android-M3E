@@ -1,88 +1,114 @@
 # RealSR-NCNN-Android
 
-[中文说明](https://github.com/tumuyan/RealSR-NCNN-Android/blob/master/README_CHS.md)  
+[中文说明](README_CHS.md)
 
-RealSR-NCNN-Android is a simple Android application that based on [Waifu2x-NCNN](https://github.com/nihui/waifu2x-ncnn-vulkan), [SRMD-NCNN](https://github.com/nihui/srmd-ncnn-vulkan), [RealCUGAN-NCNN](https://github.com/nihui/realcugan-ncnn-vulkan), [RealSR-NCNN](https://github.com/nihui/realsr-ncnn-vulkan), [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), [Anime4KCPP](https://github.com/TianZerL/Anime4KCPP).  
-The application does not collect any private information from your device.  
-Download: Github [Release](https://github.com/tumuyan/RealSR-NCNN-Android/releases) 
+RealSR-NCNN-Android is an Android app for image super-resolution, built on top of
+[Waifu2x-NCNN](https://github.com/nihui/waifu2x-ncnn-vulkan),
+[SRMD-NCNN](https://github.com/nihui/srmd-ncnn-vulkan),
+[RealCUGAN-NCNN](https://github.com/nihui/realcugan-ncnn-vulkan),
+[RealSR-NCNN](https://github.com/nihui/realsr-ncnn-vulkan),
+[Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), and
+[Anime4KCPP](https://github.com/TianZerL/Anime4KCPP).
 
-This repository contains 3 project:  
+The app does not collect any private information from your device.
 
-1. RealSR-NCNN-Android-CLI can build programs that can be used by the console (for example, Termux) for Android. It contains 7 modules (Anime4k, MNN-SR, RealSR, RealCUGAN, SRMD, Waifu2x and Resize)   
-   - The RealSR program could use realsr models and real-esrgan models with ncnn format.  
-   - The MNN-SR program could use mnn format models.
-   - The Resize program contains classical interpolation mode `nearest` `bilinear` `bicubic` and `avir` `lancir`.
-2. RealSR-NCNN-Android-GUI can build a APK (has a GUI and easy to use). Actually it is a shell for the programs build from RealSR-NCNN-Android-CLI.
-3. Resize-CLI just a demo like the Resize-NCNN-Android-CLI, but it not need ncnn and could build by VS.
+**Download:** [GitHub Releases](https://github.com/tumuyan/RealSR-NCNN-Android/releases)
 
-### How to use RealSR-NCNN-Android-GUI
+## Repository structure
 
-Two ways of selecting files:
+This repository contains three projects:
 
-1. Share one or more images from other apps (e.g. Gallery) to this app
-2. In this app, click `Select Image` to select an image
+1. **RealSR-NCNN-Android-CLI** — builds console programs for Android (for example, Termux). It contains 7 modules: Anime4k, MNN-SR, RealSR, RealCUGAN, SRMD, Waifu2x, and Resize.
+   - `realsr-ncnn` can use RealSR and Real-ESRGAN models in ncnn format.
+   - `mnn-sr` can use models in MNN format.
+   - `resize-ncnn` supports the classical interpolation modes `nearest`, `bilinear`, `bicubic`, `avir`, and `lancir`.
+2. **RealSR-NCNN-Android-GUI** — builds the APK with a graphical interface. It is essentially a front end for the programs built from RealSR-NCNN-Android-CLI.
+3. **Resize-CLI** — a demo similar to Resize-NCNN-Android-CLI, but it does not need ncnn and can be built with Visual Studio.
 
-Two ways of running:
+## How to use RealSR-NCNN-Android-GUI
 
-1. chose a model, click the `Run` button and wait some time. The photo view will show the result when the program finish its work. If you like the result, you could click the `Save` button.  
-2. input shell command and enter. (You can input `help` and get more info)
+### Selecting files
 
-input & output
+There are two ways to select images:
+
+1. Share one or more images from another app (e.g. Gallery) to this app.
+2. Click **Select Image** inside the app.
+
+### Running
+
+There are two ways to process an image:
+
+1. Choose a model, click **Run**, and wait. The photo view shows the result when processing finishes. If you like it, click **Save**.
+2. Enter a shell command. Type `help` to see the available commands.
+
+While a task is running, the progress notification includes a **Stop** action. On Android 13 and later, allow notifications so you can see progress and completion updates.
+
+Input and output:
+
 ![](Screenshot.jpg)
 
-### Add more models to RealSR-NCNN-Android-GUI
+### Adding custom models
 
-RealSR-NCNN-Android-GUI could load extra models from sdcard automatily in ver 1.7.6. You could download more models from https://huggingface.co/tumuyan2/realsr-models .
+Since version 1.7.6, RealSR-NCNN-Android-GUI can load extra models from storage automatically. You can download more models from https://huggingface.co/tumuyan2/realsr-models.
 
-1. Make a directory in sdcard.
-2. Input the directory path to `Path for custom models (RealSR/ESRGAN/Waifu2x)` and save.
-3. Download and copy models to the directory you make.
-4. Return the main activity, then you could select the new models.
+1. Create a directory on your device.
+2. Enter the directory path in **Path for custom models (RealSR/ESRGAN/Waifu2x)** and save it.
+3. Download models and copy them into that directory.
+4. Return to the main activity; the new models will be available for selection.
 
 ![](Screenshot_models.jpg)
 
-### Convert models to mnn format
+### Converting models to MNN format
 
-✨ ver 1.11 support [mnn](https://github.com/alibaba/MNN) models. MNN could support more models than ncnn. ver 1.12 could use `-c` param or model file name to config the color space.
-refer to https://mnn-docs.readthedocs.io/en/latest/tools/convert.html , you could convert ONNX, TFLITE, TorchScript, Tensorflow models to mnn format.
+Since version 1.11, [MNN](https://github.com/alibaba/MNN) models are supported. MNN supports more models than ncnn. Since version 1.12, the `-c` parameter or the model file name can be used to configure the color space.
+
+See the [MNN conversion docs](https://mnn-docs.readthedocs.io/en/latest/tools/convert.html) for details; you can convert ONNX, TFLite, TorchScript, and TensorFlow models to MNN format.
 
 1. `pip install mnn`
-2. (for example, convert onnx to mnn) `MNNConvert -f ONNX  --modelFile "{onnx_path}" --MNNModel "{mnn_path}"  --bizCode biz --fp16  --info  --detectSparseSpeedUp`
-3. modify mnn model filename, contains scale info just like`4xabcdefg.mnn` `abc-x4-def.mnn` or `abc_4x_def.mnn`, copy to your custom model folder. If the filename contains `Grayscale` `Gray2YCbCr` `Gray2YUV` `YCbCr` `YUV`, the App will apply these color space.
+2. For example, convert ONNX to MNN:
 
-### Convert pth models to ncnn format by yourself
-
-Also you could convert ESRGAN pth models by yourself.
-
-1. Download ESRGAN pytorch models from [OpenModelDB](https://openmodeldb.info/) and unzip it to somewhere.
-
-2. Download [cupscale](https://github.com/n00mkrad/cupscale) and unzip it in your PC.
-
-3. Convert pytorch models to ncnn. Open CupscaleData\bin\pth2ncnn, use pth2ncnn.exe to convert pth files to ncnn file.
-
-4. Rename models, just like this:
-   
+   ```sh
+   MNNConvert -f ONNX --modelFile "{onnx_path}" --MNNModel "{mnn_path}" --bizCode biz --fp16 --info --detectSparseSpeedUp
    ```
-   models-Real-ESRGAN-AnimeSharp  // directory should have a suffix of models-Real- or models-ESRGAN-
-   ├─x4.bin                       // models name as x[n], n is scale
+
+3. Rename the MNN model file so that it contains the scale, such as `4xabcdefg.mnn`, `abc-x4-def.mnn`, or `abc_4x_def.mnn`, then copy it to your custom model folder. If the file name contains `Grayscale`, `Gray2YCbCr`, `Gray2YUV`, `YCbCr`, or `YUV`, the app applies the corresponding color space.
+
+### Converting PTH models to ncnn format yourself
+
+You can also convert ESRGAN PTH models yourself.
+
+#### Using pth2ncnn
+
+1. Download ESRGAN PyTorch models from [OpenModelDB](https://openmodeldb.info/) and unzip them.
+2. Download [Cupscale](https://github.com/n00mkrad/cupscale) and unzip it on your PC.
+3. Open `CupscaleData\bin\pth2ncnn` and use `pth2ncnn.exe` to convert PTH files to ncnn files.
+4. Rename the models as shown below:
+
+   ```
+   models-Real-ESRGAN-AnimeSharp  # directory name must start with models-Real- or models-ESRGAN-
+   ├─x4.bin                        # model name is x[n], where n is the scale
    ├─x4.param
    ```
-* This tool can only convert ESRGAN models, not Real-ESRGAN models. If there are Real-ESRGAN models with perfect effect that need to be converted, I can help you convert them manually.
 
-Another way to convert models:
+> This tool can only convert ESRGAN models, not Real-ESRGAN models. If there are Real-ESRGAN models with great results that need to be converted, I can help convert them manually.
+
+#### Using chaiNNer
 
 1. Download the model from [OpenModelDB](https://openmodeldb.info/).
 2. Download and install [chaiNNer](https://chainner.app/) (this requires a good internet connection).
-3. Open chaiNNer, link the nodes, or use the project I provided: https://github.com/tumuyan/RealSR-NCNN-Android/raw/main/chainner-pth2ncnn.chn
-4. Drag the model onto the leftmost node, click the run button, and wait. Note that not every model can be converted to an ncnn model.
-5. Rename the file (same as the previous method). If you used the project file I provided, this step is unnecessary.
+3. Open chaiNNer and connect the nodes, or use the provided project: https://github.com/tumuyan/RealSR-NCNN-Android/raw/main/chainner-pth2ncnn.chn
+4. Drag the model onto the leftmost node, click **Run**, and wait. Note that not every model can be converted to ncnn format.
+5. Rename the output file (same as the previous method). If you used the provided project file, this step is unnecessary.
 
 ![](chainner-pth2ncnn.png)
 
 ## How to build RealSR-NCNN-Android-GUI
 
-Build `RealSR-NCNN-Android-CLI` by yourself or download `assets.zip` from github release page, the zip file contains models & ELF files. Unzip and put them to this folder, then build it with Android Studio. 
-The direct download link for current version: https://github.com/tumuyan/RealSR-NCNN-Android/releases/download/1.11.1/assets.zip
+Build `RealSR-NCNN-Android-CLI` yourself, or extract the runtime assets from the matching official release APK. For version 1.13.2, unzip the `assets/realsr` folder from the [official 1.13.2 APK](https://github.com/tumuyan/RealSR-NCNN-Android/releases/download/1.13.2/RealSR-NCNN-Android-GUI-armv8a-1.13.2.apk) into `RealSR-NCNN-Android-GUI/app/src/main/assets/realsr/`, then build with Android Studio or Gradle.
+
+The folder is gitignored and contains the models, NCNN/MNN libraries, and CLI binaries (about 328 MB). The build fails early if it is missing. Older `assets.zip` archives (1.13.0 and earlier) contain different binaries, so do not mix them with the current CLI.
+
+Release builds can be signed using Gradle properties or environment variables: `RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD`. If these are not set, an unsigned release APK is produced.
 
 ```
 RealSR-NCNN-Android-GUI\app\src\main\assets\
@@ -99,11 +125,11 @@ RealSR-NCNN-Android-GUI\app\src\main\assets\
     │  resize-ncnn
     │  srmd-ncnn
     │  waifu2x-ncnn
-    │  
+    │
     ├─models-nose
     │      up2x-no-denoise.bin
     │      up2x-no-denoise.param
-    │      
+    │
     ├─models-pro
     │      up2x-conservative.bin
     │      up2x-conservative.param
@@ -117,21 +143,21 @@ RealSR-NCNN-Android-GUI\app\src\main\assets\
     │      up3x-denoise3x.param
     │      up3x-no-denoise.bin
     │      up3x-no-denoise.param
-    │      
+    │
     ├─models-Real-ESRGAN
     │      x4.bin
     │      x4.param
-    │      
+    │
     ├─models-Real-ESRGAN-anime
     │      x4.bin
     │      x4.param
-    │      
+    │
     ├─models-Real-ESRGANv2-anime
     │      x2.bin
     │      x2.param
     │      x4.bin
     │      x4.param
-    │      
+    │
     ├─models-Real-ESRGANv3-anime
     │      x2.bin
     │      x2.param
@@ -139,11 +165,11 @@ RealSR-NCNN-Android-GUI\app\src\main\assets\
     │      x3.param
     │      x4.bin
     │      x4.param
-    │      
+    │
     ├─models-ESRGAN-Nomos8kSC
     │      x4.bin
     │      x4.param
-    |
+    │
     └─models-se
            up2x-conservative.bin
            up2x-conservative.param
@@ -171,25 +197,27 @@ RealSR-NCNN-Android-GUI\app\src\main\assets\
 
 ## Limitations
 
-This is a very simple tool, flexible and powerful, has the following shortcomings (and there are no plans for improvement):
+This is a simple, flexible, and powerful tool with the following known limitations (there are no plans to address them):
 
-### About Batch Processing
+### Batch processing
 
-1. You can load multiple images by opening the album, selecting multiple pictures, sharing, and choosing realsr, but you cannot select multiple images within the app.
+1. You can load multiple images by opening the album, selecting multiple pictures, sharing them, and choosing RealSR. However, you cannot select multiple images inside the app.
 2. After loading multiple images, only one image can be previewed; there is no image list.
-3. After processing, the results will not be previewed and will be saved directly to the album.
-4. Magick (including the quick menu in the top right corner) does not support batch processing.
+3. Results are saved directly to the album without preview.
 
-### About GIF Animation
+### GIF animation
 
-1. Processing can only be done in GIF animation mode when one GIF is opened; otherwise, only one frame can be processed.
+1. GIF animation mode can only process a single GIF at a time; otherwise, only one frame can be processed.
 2. GIFs cannot be previewed.
-3. After processing is complete, the results will not be previewed and will be saved directly to the album.
-4. Magick (including the quick menu in the top right corner) does not support GIF processing.
+3. Results are saved directly to the album without preview.
 
-## Acknowledgement
+### ImageMagick (Magick)
 
-### original super-resolution projects
+Magick, including the quick menu in the top-right corner, does not support batch processing or GIF processing.
+
+## Acknowledgements
+
+### Original super-resolution projects
 
 - https://github.com/xinntao/Real-ESRGAN
 - https://github.com/jixiaozhong/RealSR
@@ -199,7 +227,7 @@ This is a very simple tool, flexible and powerful, has the following shortcoming
 
 ### ncnn projects and models
 
-Most of the C code is copied from Nihui, cause of the directory structure had to be adjusted, the original git was broken  
+Most of the C code is copied from Nihui. Because the directory structure had to be adjusted, the original Git history was lost.
 
 - https://github.com/nihui/realsr-ncnn-vulkan
 - https://github.com/nihui/srmd-ncnn-vulkan
@@ -207,18 +235,18 @@ Most of the C code is copied from Nihui, cause of the directory structure had to
 - https://github.com/nihui/realcugan-ncnn-vulkan
 - https://github.com/TianZerL/Anime4KCPP
 
-## Others Open-Source Code Used
+### Other open-source code used
 
-- [https://github.com/Tencent/ncnn](https://github.com/Tencent/ncnn)  for fast neural network inference on ALL PLATFORMS
-- [https://github.com/alibaba/MNN](https://github.com/alibaba/MNN) A lightweight deep learning framework, battle-tested by business-critical use cases in Alibaba.  
-- [https://github.com/nothings/stb](https://github.com/nothings/stb)  for decoding and encoding image on Linux / MacOS
-- [https://github.com/tronkko/dirent](https://github.com/tronkko/dirent)  for listing files in directory on Windows
-- [https://github.com/webmproject/libwebp](https://github.com/webmproject/libwebp) for encoding and decoding Webp images on ALL PLATFORMS
-- [https://github.com/avaneev/avir](https://github.com/avaneev/avir) AVIR image resizing algorithm designed by Aleksey Vaneev
-- [https://github.com/ImageMagick/ImageMagick6](https://github.com/ImageMagick/ImageMagick6) Use ImageMagick® to resize/convert images.
-- [https://github.com/MolotovCherry/Android-ImageMagick7](https://github.com/MolotovCherry/Android-ImageMagick7)  I also have use this fork [https://github.com/Miseryset/Android-ImageMagick7](https://github.com/Miseryset/Android-ImageMagick7)
+- [Tencent/ncnn](https://github.com/Tencent/ncnn) — fast neural network inference on all platforms
+- [alibaba/MNN](https://github.com/alibaba/MNN) — a lightweight deep learning framework
+- [nothings/stb](https://github.com/nothings/stb) — image decoding and encoding on Linux/macOS
+- [tronkko/dirent](https://github.com/tronkko/dirent) — directory listing on Windows
+- [webmproject/libwebp](https://github.com/webmproject/libwebp) — WebP encoding and decoding on all platforms
+- [avaneev/avir](https://github.com/avaneev/avir) — AVIR image resizing algorithm by Aleksey Vaneev
+- [ImageMagick/ImageMagick6](https://github.com/ImageMagick/ImageMagick6) — resizing and converting images with ImageMagick
+- [MolotovCherry/Android-ImageMagick7](https://github.com/MolotovCherry/Android-ImageMagick7) and [Miseryset/Android-ImageMagick7](https://github.com/Miseryset/Android-ImageMagick7)
 
-## Others packaged models
+### Packaged models
 
-- Real-ESRGAN model [Nomos8kSC](https://github.com/Phhofm/models/tree/main/4xNomos8kSC) trained by Phhofm.  
+- Real-ESRGAN model [Nomos8kSC](https://github.com/Phhofm/models/tree/main/4xNomos8kSC) trained by Phhofm.
 - Real-ESRGAN model [MoeSR](https://github.com/TeamMoeAI/MoeSR/releases/download/v1.0.0/MoeSR.models.RealESRGAN.7z) trained by luoyily.

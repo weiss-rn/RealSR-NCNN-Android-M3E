@@ -9,11 +9,14 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class LabelAdapter extends RecyclerView.Adapter<LabelAdapter.ViewHolder> {
 
     private final List<LabelItem> items;
+    /** 当前已绑定、仍可能持有未同步文本的 ViewHolder。 */
+    private final List<ViewHolder> boundHolders = new ArrayList<>();
 
     public LabelAdapter(List<LabelItem> items) {
         this.items = items;
@@ -33,7 +36,25 @@ public class LabelAdapter extends RecyclerView.Adapter<LabelAdapter.ViewHolder> 
         holder.tvCommand.setText(item.command);
         holder.tvDefaultLabel.setText(item.defaultLabel);
         holder.editCustomLabel.setText(item.customLabel);
-        // 当 EditText 内容变化时，回写到数据
+        attachFocusListener(holder);
+        if (!boundHolders.contains(holder)) {
+            boundHolders.add(holder);
+        }
+    }
+
+    @Override
+    public void onViewRecycled(@NonNull ViewHolder holder) {
+        boundHolders.remove(holder);
+        super.onViewRecycled(holder);
+    }
+
+    @Override
+    public int getItemCount() {
+        return items.size();
+    }
+
+    /** 当 EditText 内容变化时，回写到数据（失焦时触发）。 */
+    private void attachFocusListener(final ViewHolder holder) {
         holder.editCustomLabel.setOnFocusChangeListener((v, hasFocus) -> {
             if (!hasFocus) {
                 int pos = holder.getAdapterPosition();
@@ -44,18 +65,24 @@ public class LabelAdapter extends RecyclerView.Adapter<LabelAdapter.ViewHolder> 
         });
     }
 
-    @Override
-    public int getItemCount() {
-        return items.size();
-    }
-
     /**
      * 强制保存所有 EditText 的内容到数据列表。
      * 在保存操作前调用。
      */
     public void flushEdits() {
-        // items 中的 customLabel 已通过 OnFocusChangeListener 更新，
-        // 此方法为保险起见，遍历所有 ViewHolder 强制同步一次。
+        for (ViewHolder holder : new ArrayList<>(boundHolders)) {
+            if (holder == null || holder.editCustomLabel == null) {
+                continue;
+            }
+            int pos = holder.getAdapterPosition();
+            if (pos == RecyclerView.NO_POSITION || pos < 0 || pos >= items.size()) {
+                continue;
+            }
+            // 暂时注销监听器，避免回写过程中触发失焦回调造成重入。
+            holder.editCustomLabel.setOnFocusChangeListener(null);
+            items.get(pos).customLabel = holder.editCustomLabel.getText().toString().trim();
+            attachFocusListener(holder);
+        }
     }
 
     static class ViewHolder extends RecyclerView.ViewHolder {

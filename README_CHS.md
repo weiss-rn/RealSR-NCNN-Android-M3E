@@ -109,8 +109,7 @@ RealSR-NCNN-Android-GUI 在 ver 1.7.6 以上的版本可以自动加载自定义
 
 ## 如何编译 RealSR-NCNN-Android-GUI
 
-从 github release 页面下载 `assets.zip` , 其中包含了模型和CLI程序, 解压并放置到如下路径, 然后使用 Android Studio 进行编译。
-当前版本的下载连接为 https://github.com/tumuyan/RealSR-NCNN-Android/releases/download/1.11.1/assets.zip
+你可以自行编译 `RealSR-NCNN-Android-CLI`，或从对应版本的官方 APK 中提取运行资源。当前 1.13.2 版本请从 [官方 1.13.2 APK](https://github.com/tumuyan/RealSR-NCNN-Android/releases/download/1.13.2/RealSR-NCNN-Android-GUI-armv8a-1.13.2.apk) 中解压 `assets/realsr` 目录，放置到如下路径，然后使用 Android Studio 或 Gradle 编译。该目录已被 gitignore 忽略，包含模型、NCNN/MNN 库和 CLI 可执行文件（约 328 MB）；如果缺失，构建会在开始时报错。1.13.0 及更早版本的 `assets.zip` 中二进制并不一致，请不要混用。
 
 ```
 RealSR-NCNN-Android-GUI\app\src\main\assets\

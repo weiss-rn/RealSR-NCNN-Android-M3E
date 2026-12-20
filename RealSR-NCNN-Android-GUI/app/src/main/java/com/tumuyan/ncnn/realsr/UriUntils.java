@@ -2,9 +2,6 @@ package com.tumuyan.ncnn.realsr;
 
 import android.content.ContentUris;
 import android.content.Context;
-import android.content.pm.PackageInfo;
-import android.content.pm.PackageManager;
-import android.content.pm.ProviderInfo;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Environment;
@@ -13,38 +10,64 @@ import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Log;
 
-import androidx.core.content.FileProvider;
-
 import java.io.File;
-import java.lang.reflect.Method;
-import java.util.List;
 
 public class UriUntils {
 
+    private static final String TAG = "UriUntils";
+    private static final String DEFAULT_FILE_NAME = "image";
+
     public static String getFileName(final Uri uri, Context context) {
-
-        String path = getPathFromUri(uri, context);
-
-        if (path == null) {
-            String fileName;
-            try {
-                Cursor cursor = context.getContentResolver().query(uri, null, null, null, null);
-                if(cursor !=null) {
-                    int nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                    cursor.moveToFirst();
-                    fileName = cursor.getString(nameIndex);
-                    cursor.close();
-                    return fileName;
-                }
-
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-        } else {
-            Log.w("path is real", "uri-" + uri + "\npath-" + path);
-            return new File(path).getName();
+        if (uri == null) {
+            return DEFAULT_FILE_NAME;
         }
-        return null;
+
+        // If the Uri resolves to a real filesystem path, use its file name.
+        final String path = getPathFromUri(uri, context);
+        if (path != null && path.length() > 0) {
+            final String name = new File(path).getName();
+            if (name != null && name.length() > 0) {
+                Log.d(TAG, "uri-" + uri + "\npath-" + path);
+                return name;
+            }
+        }
+
+        // Otherwise query the content provider for a display name. The Cursor must
+        // always be closed, and the result is validated before being used.
+        String fileName = null;
+        Cursor cursor = null;
+        try {
+            cursor = context.getContentResolver().query(uri, null, null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                final int nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (nameIndex >= 0) {
+                    fileName = cursor.getString(nameIndex);
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to query display name for uri: " + uri, e);
+        } finally {
+            if (cursor != null) {
+                cursor.close();
+            }
+        }
+
+        if (fileName == null || fileName.length() == 0) {
+            fileName = uri.getLastPathSegment();
+        }
+        return cleanFileName(fileName);
+    }
+
+    /** Strips any path separators from a fallback name and guarantees a non-empty result. */
+    private static String cleanFileName(String name) {
+        if (name == null) {
+            return DEFAULT_FILE_NAME;
+        }
+        final int separator = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+        if (separator >= 0) {
+            name = name.substring(separator + 1);
+        }
+        return name.length() == 0 ? DEFAULT_FILE_NAME : name;
     }
 
     //------------------------强无敌并不是真的强无敌--增加了raw---------------------
@@ -55,47 +78,66 @@ public class UriUntils {
         }
 
         if (DocumentsContract.isDocumentUri(context, uri)) {
-            Log.w("documentUri", "" + uri);
+            Log.w(TAG, "documentUri " + uri);
             // 如果是Android 4.4之後的版本，而且屬於文件URI
-            final String authority = uri.getAuthority();
-            // 判斷Authority是否為本地端檔案所使用的
-            if ("com.android.externalstorage.documents".equals(authority)) {
-                // 外部儲存空間
-                final String docId = DocumentsContract.getDocumentId(uri);
-                final String[] divide = docId.split(":");
-                final String type = divide[0];
-                if ("primary".equals(type)) {
-                    return Environment.getExternalStorageDirectory().getAbsolutePath().concat("/").concat(divide[1]);
-                }
-            } else if ("com.android.providers.downloads.documents".equals(authority)) {
-                // 下載目錄
-                final String docId = DocumentsContract.getDocumentId(uri);
-                if (docId.startsWith("raw:")) {
-                    return docId.replaceFirst("raw:", "");
-                }
-                final Uri downloadUri = ContentUris.withAppendedId(
-                        Uri.parse("content://downloads/public_downloads")
-                        , Long.parseLong(docId.replaceFirst("^(msf):", "")
-                        ));
-                return queryAbsolutePath(context, downloadUri);
-            } else if ("com.android.providers.media.documents".equals(authority)) {
-                // 圖片、影音檔案
-                final String docId = DocumentsContract.getDocumentId(uri);
-                final String[] divide = docId.split(":");
-                final String type = divide[0];
-                Uri mediaUri = null;
-                if ("image".equals(type)) {
-                    mediaUri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
-                } else if ("video".equals(type)) {
-                    mediaUri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
-                } else if ("audio".equals(type)) {
-                    mediaUri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
-
-                } else {
+            try {
+                final String authority = uri.getAuthority();
+                // 判斷Authority是否為本地端檔案所使用的
+                if ("com.android.externalstorage.documents".equals(authority)) {
+                    // 外部儲存空間
+                    final String docId = DocumentsContract.getDocumentId(uri);
+                    final String[] divide = docId.split(":", 2);
+                    if (divide.length < 2) {
+                        return null;
+                    }
+                    if ("primary".equals(divide[0])) {
+                        return Environment.getExternalStorageDirectory().getAbsolutePath()
+                                .concat("/").concat(divide[1]);
+                    }
+                    // 非 primary 磁區（例如以 UUID 識別的 SD 卡）无法解析为真实路径
                     return null;
+                } else if ("com.android.providers.downloads.documents".equals(authority)) {
+                    // 下載目錄
+                    final String docId = DocumentsContract.getDocumentId(uri);
+                    if (docId.startsWith("raw:")) {
+                        return docId.substring(4);
+                    }
+                    try {
+                        final long id = Long.parseLong(docId.replaceFirst("^(msf):", ""));
+                        final Uri downloadUri = ContentUris.withAppendedId(
+                                Uri.parse("content://downloads/public_downloads"), id);
+                        return queryAbsolutePath(context, downloadUri);
+                    } catch (NumberFormatException e) {
+                        return null;
+                    }
+                } else if ("com.android.providers.media.documents".equals(authority)) {
+                    // 圖片、影音檔案
+                    final String docId = DocumentsContract.getDocumentId(uri);
+                    final String[] divide = docId.split(":", 2);
+                    if (divide.length < 2) {
+                        return null;
+                    }
+                    final String type = divide[0];
+                    final Uri mediaUri;
+                    if ("image".equals(type)) {
+                        mediaUri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                    } else if ("video".equals(type)) {
+                        mediaUri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+                    } else if ("audio".equals(type)) {
+                        mediaUri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+                    } else {
+                        return null;
+                    }
+                    try {
+                        return queryAbsolutePath(context,
+                                ContentUris.withAppendedId(mediaUri, Long.parseLong(divide[1])));
+                    } catch (NumberFormatException e) {
+                        return null;
+                    }
                 }
-                mediaUri = ContentUris.withAppendedId(mediaUri, Long.parseLong(divide[1]));
-                return queryAbsolutePath(context, mediaUri);
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to resolve document uri: " + uri, e);
+                return null;
             }
         } else {
 
@@ -130,18 +172,13 @@ public class UriUntils {
 
     public static String queryAbsolutePath(final Context context, final Uri uri) {
         final String[] projection = {MediaStore.MediaColumns.DATA};
-        Cursor cursor = null;
-        try {
-            cursor = context.getContentResolver().query(uri, projection, null, null, null);
+        try (Cursor cursor = context.getContentResolver().query(uri, projection, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) {
                 final int index = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA);
                 return cursor.getString(index);
             }
         } catch (final Exception ex) {
-            ex.printStackTrace();
-            if (cursor != null) {
-                cursor.close();
-            }
+            Log.w(TAG, "Failed to query absolute path for uri: " + uri, ex);
         }
         return null;
     }
@@ -150,52 +187,11 @@ public class UriUntils {
 //---------------从fileProvider获取------
 
     public static String getFPUriToPath(Uri uri, Context context) {
-        try {
-            List<PackageInfo> packs = context.getPackageManager().getInstalledPackages(PackageManager.GET_PROVIDERS);
-            if (packs != null) {
-                String fileProviderClassName = FileProvider.class.getName();
-                for (PackageInfo pack : packs) {
-                    ProviderInfo[] providers = pack.providers;
-                    if (providers != null) {
-                        for (ProviderInfo provider : providers) {
-                            if (uri.getAuthority().equals(provider.authority)) {
-                                if (provider.name.equalsIgnoreCase(fileProviderClassName)) {
-                                    Log.w("uri-get provider", "" + uri);
-                                    Class<FileProvider> fileProviderClass = FileProvider.class;
-                                    try {
-                                        Method getPathStrategy = fileProviderClass.getDeclaredMethod("getPathStrategy", Context.class, String.class);
-                                        getPathStrategy.setAccessible(true);
-                                        Object invoke = getPathStrategy.invoke(null, context, uri.getAuthority());
-                                        if (invoke != null) {
-                                            String PathStrategyStringClass = FileProvider.class.getName() + "$PathStrategy";
-                                            Class<?> PathStrategy = Class.forName(PathStrategyStringClass);
-                                            Method getFileForUri = PathStrategy.getDeclaredMethod("getFileForUri", Uri.class);
-                                            getFileForUri.setAccessible(true);
-                                            Object invoke1 = getFileForUri.invoke(invoke, uri);
-                                            if (invoke1 instanceof File) {
-                                                String filePath = ((File) invoke1).getAbsolutePath();
-                                                // 避免如下错误: content://com.hzhu.m.fileprovider/haohaozhu/sharemore.png
-                                                //  返回path:            /data/data/com.tumuyan.filemagic/files/haohaozhu/sharemore.png
-                                                Log.w("get-uri-path", filePath);
-                                                if (!filePath.contains("com.tumuyan.filemagic"))
-                                                    //&& !filePath.contains(uri.getAuthority())
-                                                    return filePath;
-                                            }
-                                        }
-                                    } catch (Exception e) {
-                                        e.printStackTrace();
-                                    }
-                                    break;
-                                }
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+        // Intentionally a no-op. Reflecting into androidx.core.content.FileProvider's
+        // private internals (getPathStrategy/PathStrategy) is brittle and no longer works
+        // in Core 1.13, where the two-argument getPathStrategy was removed. Public
+        // ContentResolver APIs / open content streams should be used instead; returning
+        // null lets callers fall back gracefully.
         return null;
     }
 

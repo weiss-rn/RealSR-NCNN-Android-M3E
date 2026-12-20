@@ -256,8 +256,10 @@
     <string name="dir_menu_entry">目录批处理</string>
     <string name="notification_processing">正在处理...</string>
     <string name="notification_fail">失败</string>
+    <string name="notification_cancelled">已停止</string>
     <string name="notification_channel_progress">处理进度</string>
     <string name="notification_channel_result">处理结果</string>
+    <string name="notification_channel_result_desc">显示图像处理任务的结果</string>
     <string name="notification_channel_alive">后台服务</string>
     <string name="menu_perfectpixel">PerfectPixel修复</string>
     <string name="menu_perfectpixel1">PerfectPixel 缩小</string>
@@ -272,4 +274,35 @@
     <string name="hide_magick">隐藏 ImageMagick (magick)</string>
     <string name="hide_anime4k">隐藏 Anime4K</string>
     <string name="command_warn">⚠️在此处输入的命令将直接以 shell 权限执行，请确保您了解命令的含义。您需要为自己的操作承担全部责任。</string>
+
+    <!-- Hardcoded user-facing strings moved to resources for localization -->
+    <string name="share_chooser_title">分享</string>
+    <string name="permission_denied">权限被拒绝</string>
+    <string name="input_null">未选择图片</string>
+    <string name="input_loading">图片仍在加载中，请稍候</string>
+    <string name="input_not_ready">请先选择图片</string>
+    <string name="service_not_bound">服务未连接</string>
+    <string name="error_prefix">错误：</string>
+    <string name="notification_channel_progress_desc">显示图像处理任务的详细进度</string>
+    <string name="notification_channel_alive_desc">保持服务在后台运行</string>
+    <string name="label_discard_unsaved">放弃未保存的备注修改？</string>
+    <string name="none_cleared">已清除预览</string>
+    <string name="batch_command_prefix">命令：</string>
+    <string name="batch_stopped">--- 用户已停止处理 ---</string>
+    <string name="notification_action_cancel">停止</string>
+    <string name="mnn_backend_err">后端类型无效（0-14）</string>
+    <!-- Material 3 UI labels -->
+    <string name="main_subtitle">本地超分辨率</string>
+    <string name="settings_subtitle">模型、输出与处理设置</string>
+    <string name="dir_subtitle">批量处理文件夹</string>
+    <string name="labels_subtitle">自定义模型列表名称</string>
+    <string name="model_section">模型</string>
+    <string name="command_section">命令</string>
+    <string name="log_title">输出日志</string>
+    <string name="output_section">输出与命名</string>
+    <string name="processing_section">处理</string>
+    <string name="models_section">模型与命令</string>
+    <string name="preview_section">预览</string>
+    <string name="empty_title">还原一张图片</string>
+    <string name="empty_body">打开照片或插画，在上方选择模型，然后在本机运行。图片不会上传。</string>
 </resources>

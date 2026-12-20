@@ -322,7 +322,7 @@ public class CommandListManager {
         String[] classicalResize = { "2", "4", "10" };
         for (String f : classicalFilters) {
             for (String s : classicalResize) {
-                cmdList.add("./resize-ncnn -i input.png -o output.png  -m " + f + " -s " + s);
+                cmdList.add("./resize-ncnn -i input.png -o output.png  -m " + ShellUtils.escapeShellArgumentIfNeeded(f) + " -s " + s);
                 cmdLabel.add("Classical-" + f + "-x" + s);
             }
         }
@@ -330,7 +330,7 @@ public class CommandListManager {
         String[] magickResize = { "200%", "400%", "1000%" };
         for (String f : magickFilters) {
             for (String s : magickResize) {
-                cmdList.add("./magick input.png -filter " + f + " -resize " + s + " output.png ");
+                cmdList.add("./magick input.png -filter " + ShellUtils.escapeShellArgumentIfNeeded(f) + " -resize " + s + " output.png ");
                 cmdLabel.add("Magick-" + f + "-x" + s.replaceFirst("(\\d+)00%", "$1"));
             }
         }
@@ -352,36 +352,37 @@ public class CommandListManager {
                                     if (file.getName().endsWith(".mnn")) {
                                         String[] v = getNameFromModelPath(file.getAbsolutePath(), "MNNSR");
                                         cmdList.add("./mnnsr-ncnn -i input.png -o output.png  -m "
-                                                + file.getAbsolutePath() + " -s " + v[1]);
+                                                + ShellUtils.escapeShellArgumentIfNeeded(file.getAbsolutePath()) + " -s " + v[1]);
                                         cmdLabel.add(v[0]);
                                     }
                                 }
                             }
                         } else {
                             String[] v = getNameFromModelPath(folder.getAbsolutePath(), "MNNSR");
-                            cmdList.add("./mnnsr-ncnn -i input.png -o output.png  -m " + folder.getAbsolutePath()
-                                    + " -s " + v[1]);
+                            cmdList.add("./mnnsr-ncnn -i input.png -o output.png  -m "
+                                    + ShellUtils.escapeShellArgumentIfNeeded(folder.getAbsolutePath()) + " -s " + v[1]);
                             cmdLabel.add(v[0]);
                         }
                     } else if (folder.isDirectory() && name.startsWith("models")) {
                         String model = name.replace("models-", "");
                         String scaleMatcher = ".*x(\\d+).*";
                         String noiseMatcher = "";
-                        String command = "./realsr-ncnn -i input.png -o output.png  -m " + folder.getAbsolutePath()
-                                + " -s ";
+                        String command = "./realsr-ncnn -i input.png -o output.png  -m "
+                                + ShellUtils.escapeShellArgumentIfNeeded(folder.getAbsolutePath()) + " -s ";
 
                         if (name.matches("models-(cugan|cunet|upconv).*")) {
                             model = name.replace("models-", "Waifu2x-");
                             scaleMatcher = ".*scale(\\d+).*";
-                            command = "./waifu2x-ncnn -i input.png -o output.png  -m " + folder.getAbsolutePath()
-                                    + " -s ";
+                            command = "./waifu2x-ncnn -i input.png -o output.png  -m "
+                                    + ShellUtils.escapeShellArgumentIfNeeded(folder.getAbsolutePath()) + " -s ";
                             noiseMatcher = "noise(\\d+).*";
                         } else if (name.matches("models-srmd.*")) {
                             if (name.equals("models-srmd"))
                                 model = "SRMD";
                             else
                                 model = name.replace("models-srmd", "SRMD-");
-                            command = "./srmd-ncnn -i input.png -o output.png  -m " + folder.getAbsolutePath() + " -s ";
+                            command = "./srmd-ncnn -i input.png -o output.png  -m "
+                                    + ShellUtils.escapeShellArgumentIfNeeded(folder.getAbsolutePath()) + " -s ";
                         } else if (name.startsWith("models-DF2K")) {
                             model = name.replace("models-", "RealSR-");
                         } else if (name.startsWith("models-mnn")) {
@@ -399,7 +400,14 @@ public class CommandListManager {
 
         if (!extraCommand.isEmpty()) {
             String[] cmds = extraCommand.split("\n");
-            cmdLabel.addAll(Arrays.asList(cmds));
+            for (String cmd : cmds) {
+                if (cmd.endsWith("\r"))
+                    cmd = cmd.substring(0, cmd.length() - 1);
+                if (cmd.trim().isEmpty())
+                    continue;
+                cmdList.add(cmd.trim());
+                cmdLabel.add(cmd);
+            }
         }
 
         return cmdLabel;
@@ -449,6 +457,10 @@ public class CommandListManager {
     public static String[] getNameFromModelPath(String path, String type) {
         String scaleMatcher = "([xX]\\d+|\\d+[xX])";
         String s = "", name = "";
+        // 兼容用户命令中带引号的模型路径
+        if (path != null && path.length() >= 2 && path.startsWith("'") && path.endsWith("'")) {
+            path = path.substring(1, path.length() - 1);
+        }
         String[] splitedPath = path.split("[/\\\\]+");
 
         if (splitedPath.length > 1) {

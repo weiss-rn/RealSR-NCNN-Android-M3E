@@ -2,6 +2,9 @@ package com.tumuyan.ncnn.realsr;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.materialswitch.MaterialSwitch;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -13,7 +16,6 @@ import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.Spinner;
-import android.widget.ToggleButton;
 
 import java.io.File;
 import java.text.MessageFormat;
@@ -23,6 +25,10 @@ import java.util.Set;
 public class SettingActivity extends AppCompatActivity {
     SharedPreferences mySharePerferences;
     private int selectCommand;
+    /** 与 Main 使用相同的过滤后命令列表，保证下标与指纹含义一致。 */
+    private String[] availableCommands;
+    private String selectedCommandFingerprint = "";
+    private boolean restoringSelection;
 
     EditText editDefaultCommand, editMagickFilters, editClassicalFilters;
     EditText editTile;
@@ -31,16 +37,16 @@ public class SettingActivity extends AppCompatActivity {
     EditText editExtraPath;
     EditText editSavePath;
     EditText editMNNBackend;
-    ToggleButton toggleKeepScreen;
+    MaterialSwitch toggleKeepScreen;
 
-    ToggleButton toggleCPU;
-    ToggleButton toggleMultFiles;
-    ToggleButton togglePrePng;
-    ToggleButton togglePreFrame;
-    ToggleButton toggleAutoSave;
-    ToggleButton toggleSearchView;
-    ToggleButton toggleFinalCommand;
-    ToggleButton toggleCustomLabel;
+    MaterialSwitch toggleCPU;
+    MaterialSwitch toggleMultFiles;
+    MaterialSwitch togglePrePng;
+    MaterialSwitch togglePreFrame;
+    MaterialSwitch toggleAutoSave;
+    MaterialSwitch toggleSearchView;
+    MaterialSwitch toggleFinalCommand;
+    MaterialSwitch toggleCustomLabel;
     Spinner spinnerFormat, spinnerName, spinnerName2, spinnerName3, spinnerOrientation, spinnerNotify, spinnerDirFormat;
     Spinner spinner;
 
@@ -54,6 +60,13 @@ public class SettingActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_setting);
+
+        MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        setSupportActionBar(toolbar);
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().setDisplayHomeAsUpEnabled(true);
+            getSupportActionBar().setSubtitle(R.string.settings_subtitle);
+        }
 
         setTitle(getResources().getText(R.string.setting));
 
@@ -143,21 +156,28 @@ public class SettingActivity extends AppCompatActivity {
         checkHideAnime4k.setChecked(hiddenPrograms.contains(CommandListManager.PROGRAM_ANIME4K));
 
         spinnerFormat = findViewById(R.id.spinner_format);
+        bindSpinner(spinnerFormat, R.array.format);
         spinnerFormat.setSelection(format);
 
         spinnerDirFormat = findViewById(R.id.spinner_dir_format);
+        bindSpinner(spinnerDirFormat, R.array.dir_output_format);
         spinnerDirFormat.setSelection(dirOutputFormat);
 
         spinnerName = findViewById(R.id.spinner_name);
+        bindSpinner(spinnerName, R.array.name);
         spinnerName.setSelection(name);
         spinnerName2 = findViewById(R.id.spinner_name2);
+        bindSpinner(spinnerName2, R.array.name2);
         spinnerName2.setSelection(name2);
         spinnerName3 = findViewById(R.id.spinner_name3);
+        bindSpinner(spinnerName3, R.array.name3);
         int name3 = mySharePerferences.getInt("name3", 0);
         spinnerName3.setSelection(name3);
         spinnerOrientation = findViewById(R.id.spinner_orientation);
+        bindSpinner(spinnerOrientation, R.array.oriental_item);
         spinnerOrientation.setSelection(orientation);
         spinnerNotify = findViewById(R.id.spinner_notify);
+        bindSpinner(spinnerNotify, R.array.notify_item);
         spinnerNotify.setSelection(notify);
 
         // 构建 CommandListManager 来设置 Spinner
@@ -165,16 +185,44 @@ public class SettingActivity extends AppCompatActivity {
         CommandListManager clm = new CommandListManager(presetLabels, extraPath, extraCommand,
                 classicalFilters.split("\\s+"), magickFilters.split("\\s+"));
         clm.loadCustomLabels(mySharePerferences.getString("customLabels", ""));
-        String[] displayLabels = clm.getDisplayLabels(useCustomLabel);
+        availableCommands = clm.getFilteredCommands(hiddenPrograms);
+        String[] displayLabels = clm.getFilteredLabels(hiddenPrograms, useCustomLabel);
 
         spinner = findViewById(R.id.spinner);
-        spinner.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, displayLabels));
-        spinner.setSelection(selectCommand);
+        ArrayAdapter<String> modelAdapter = new ArrayAdapter<>(this,
+                R.layout.item_spinner, displayLabels);
+        modelAdapter.setDropDownViewResource(R.layout.item_spinner_dropdown);
+        spinner.setAdapter(modelAdapter);
+        // 与 Main 一样以命令指纹为准恢复选择，避免过滤列表变化后选错模型。
+        selectedCommandFingerprint = mySharePerferences.getString("selectCommandFingerprint", "");
+        int restoreIndex = -1;
+        if (!selectedCommandFingerprint.isEmpty()) {
+            for (int i = 0; i < availableCommands.length; i++) {
+                if (selectedCommandFingerprint.equals(
+                        CommandListManager.commandFingerprint(availableCommands[i]))) {
+                    restoreIndex = i;
+                    break;
+                }
+            }
+        }
+        if (restoreIndex >= 0) {
+            selectCommand = restoreIndex;
+        } else if (selectCommand < 0 || selectCommand >= availableCommands.length) {
+            selectCommand = Math.max(0, availableCommands.length - 1);
+        }
+        restoringSelection = true;
+        if (availableCommands.length > 0)
+            spinner.setSelection(selectCommand);
+        restoringSelection = false;
         spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
                 selectCommand = pos;
+                if (!restoringSelection && availableCommands != null
+                        && pos >= 0 && pos < availableCommands.length) {
+                    selectedCommandFingerprint =
+                            CommandListManager.commandFingerprint(availableCommands[pos]);
+                }
                 Log.i("setOnItemSelectedListener", "select " + pos);
             }
 
@@ -257,9 +305,20 @@ public class SettingActivity extends AppCompatActivity {
     }
 
 
+    /** 统一 Spinner 的条目外观，确保深色模式下文字使用主题颜色。 */
+    private void bindSpinner(Spinner target, int arrayRes) {
+        ArrayAdapter<CharSequence> adapter = ArrayAdapter.createFromResource(this, arrayRes, R.layout.item_spinner);
+        adapter.setDropDownViewResource(R.layout.item_spinner_dropdown);
+        target.setAdapter(adapter);
+    }
+
     private void save() {
         SharedPreferences.Editor editor = mySharePerferences.edit();
         editor.putInt("selectCommand", selectCommand);
+        if (availableCommands != null && selectCommand >= 0 && selectCommand < availableCommands.length) {
+            editor.putString("selectCommandFingerprint",
+                    CommandListManager.commandFingerprint(availableCommands[selectCommand]));
+        }
 
         String tileSize = editTile.getText().toString();
         if (tileSize.length() < 1) {
@@ -332,7 +391,21 @@ public class SettingActivity extends AppCompatActivity {
         editor.putInt("name3", (int) spinnerName3.getSelectedItemId());
         editor.putInt("ORIENTATION", (int) spinnerOrientation.getSelectedItemId());
         editor.putInt("notify", (int) spinnerNotify.getSelectedItemId());
-        editor.putInt("mnnBackend", Integer.parseInt(editMNNBackend.getText().toString()));
+        String backendText = editMNNBackend.getText().toString().trim();
+        int backendValue;
+        try {
+            backendValue = Integer.parseInt(backendText);
+            // native 代码仅处理 0-14 的后端类型；其他值会导致后端未初始化。
+            if (backendValue < 0 || backendValue > 14) {
+                throw new NumberFormatException("out of range");
+            }
+        } catch (NumberFormatException e) {
+            editMNNBackend.setError(getString(R.string.mnn_backend_err));
+            editMNNBackend.requestFocus();
+            return;
+        }
+        editMNNBackend.setError(null);
+        editor.putInt("mnnBackend", backendValue);
         editor.apply();
     }
 

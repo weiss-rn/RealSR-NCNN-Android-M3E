@@ -230,8 +230,10 @@ Even if this feature is disabled, you can still select multiple images from othe
     </string-array>
     <string name="notification_processing">Processing...</string>
     <string name="notification_fail">Fail</string>
+    <string name="notification_cancelled">Stopped</string>
     <string name="notification_channel_progress">Processing Progress</string>
     <string name="notification_channel_result">Processing Result</string>
+    <string name="notification_channel_result_desc">Shows results of image processing tasks</string>
     <string name="notification_channel_alive">Background Service</string>
     <string name="menu_perfectpixel">PerfectPixel Fix</string>
     <string name="menu_perfectpixel1">PerfectPixel Reduce</string>
@@ -280,4 +282,35 @@ Even if this feature is disabled, you can still select multiple images from othe
     <string name="hide_magick">Hide ImageMagick (magick)</string>
     <string name="hide_anime4k">Hide Anime4K</string>
     <string name="command_warn">⚠️Commands entered here will be executed directly with shell permissions. Please ensure you understand the command\'s purpose. You are fully responsible for your actions.</string>
+
+    <!-- Hardcoded user-facing strings moved to resources for localization -->
+    <string name="share_chooser_title">Share</string>
+    <string name="permission_denied">Permission denied</string>
+    <string name="input_null">No image selected</string>
+    <string name="input_loading">Image is still loading, please wait</string>
+    <string name="input_not_ready">Please select an image first</string>
+    <string name="service_not_bound">Service not connected</string>
+    <string name="error_prefix">Error: </string>
+    <string name="notification_channel_progress_desc">Shows detailed progress of image processing tasks</string>
+    <string name="notification_channel_alive_desc">Keeps the service running in the background</string>
+    <string name="label_discard_unsaved">Discard unsaved label changes?</string>
+    <string name="none_cleared">Preview cleared</string>
+    <string name="batch_command_prefix">Command: </string>
+    <string name="batch_stopped">--- Process stopped by user ---</string>
+    <string name="notification_action_cancel">Stop</string>
+    <string name="mnn_backend_err">Invalid backend (0-14)</string>
+    <!-- Material 3 UI labels -->
+    <string name="main_subtitle">Local super-resolution</string>
+    <string name="settings_subtitle">Models, output and processing</string>
+    <string name="dir_subtitle">Process a folder of images</string>
+    <string name="labels_subtitle">Custom names for the model list</string>
+    <string name="model_section">Model</string>
+    <string name="command_section">Command</string>
+    <string name="log_title">Output log</string>
+    <string name="output_section">Output &amp; naming</string>
+    <string name="processing_section">Processing</string>
+    <string name="models_section">Models &amp; commands</string>
+    <string name="preview_section">Preview</string>
+    <string name="empty_title">Restore an image.</string>
+    <string name="empty_body">Open a photo or illustration, pick a model above, and run it locally. Nothing is uploaded.</string>
 </resources>

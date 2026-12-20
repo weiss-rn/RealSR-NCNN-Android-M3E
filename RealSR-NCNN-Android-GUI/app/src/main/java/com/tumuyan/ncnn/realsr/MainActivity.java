@@ -4,6 +4,7 @@ import static com.tumuyan.ncnn.realsr.UriUntils.getFileName;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.SearchView;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
@@ -38,27 +39,31 @@ import android.view.MenuItem;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
-import android.widget.SearchView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import com.davemorrissey.labs.subscaleview.ImageSource;
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView;
+import com.google.android.material.appbar.MaterialToolbar;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity {
     private static final int SELECT_IMAGE = 1, SELECT_MULTI_IMAGE = 2;
@@ -69,6 +74,7 @@ public class MainActivity extends AppCompatActivity {
     private int selectCommand = 0;
     private String threadCount = "";
     private SubsamplingScaleImageView imageView;
+    private View previewEmpty;
     private TextView logTextView;
     private boolean initProcess;
     private final String galleryPath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM)
@@ -86,7 +92,6 @@ public class MainActivity extends AppCompatActivity {
     private SearchView searchView;
     private MenuItem menuProgress;
     private Spinner spinner;
-    private boolean newTask;
     private int format, name, name2, notify, dirOutputFormat;
     private String BUSY, ERR, DONE;
     private String outputSavePath = "";
@@ -98,6 +103,28 @@ public class MainActivity extends AppCompatActivity {
     private String log = "";
     private CommandListManager commandListManager;
     private ProgressLogHelper progressLogHelper;
+
+    /** 图片导入状态：Run 必须等待导入完成，避免处理到缺失/半成品输入。 */
+    private volatile boolean inputLoading;
+    private volatile boolean inputReady;
+    /** 所有 Activity 实例共享的输入所有权，避免旧实例发布覆盖新实例。 */
+    private static final Object IMPORT_LOCK = new Object();
+    private static long NEXT_IMPORT_BATCH_ID;
+    private static volatile MainActivity ACTIVE_IMPORT_OWNER;
+    /** 当前导入批次标识；旧批次的迟到 worker 不得改动新批次的就绪状态。 */
+    private long importBatchId;
+    /** 当前批次的暂存目录（相对 dir）；导入先写这里，整批成功后才发布到 input.png。 */
+    private String importStageRel = "";
+    private int expectedImports;
+    private int pendingImports;
+    private int failedImports;
+    /** 已为本次批量导入预约的输入文件名，避免并发写入互相覆盖。 */
+    private final Set<String> reservedInputNames = new HashSet<>();
+    private boolean restoringSelection;
+    private String selectedCommandFingerprint = "";
+
+    /** 图片预处理 / 本地 shell 命令在此执行，避免阻塞 UI 线程导致 ANR。 */
+    private final ExecutorService preprocessExecutor = Executors.newSingleThreadExecutor();
 
     private final String[] bench_mark_commands = new String[] {
             "./realsr-ncnn -c 46 -i img/PM5544.jpeg -o input.png  -m models-Real-ESRGAN",
@@ -136,7 +163,7 @@ public class MainActivity extends AppCompatActivity {
                     CHANNEL_ID_RESULT,
                     getString(R.string.notification_channel_result),
                     NotificationManager.IMPORTANCE_HIGH);
-            channel.setDescription("Shows result of image processing tasks");
+            channel.setDescription(getString(R.string.notification_channel_result_desc));
             notificationManager.createNotificationChannel(channel);
         }
 
@@ -236,16 +263,22 @@ public class MainActivity extends AppCompatActivity {
 
             imageName = "/img/realsr.png";
             bench_mark_mode = true;
-            imageView.setVisibility(View.GONE);
+            setPreviewVisible(false);
             if (keepScreen) {
                 logTextView.setKeepScreenOn(true);
             }
         } else if (v == R.id.menu_dir_batch) {
+            // 先结束主界面任务，确保收到 onCancelled 并清掉 Busy/常亮状态；
+            // 否则批处理静默替换任务后，主界面会残留旧的运行状态。
+            stopCommand();
             Intent intent = new Intent(this, DirectoryProcessActivity.class);
             startActivity(intent);
             return true;
         } else
             q = "";
+
+        if (blockIfInputNotReady(q))
+            return false;
 
         if (!run_fake_command(q)) {
             stopCommand();
@@ -260,12 +293,12 @@ public class MainActivity extends AppCompatActivity {
                 final File finalfile = new File(dir + finalImageName);
                 if (finalfile.exists() && (!finalfile.isDirectory())) {
                     runOnUiThread(() -> {
-                        imageView.setVisibility(View.VISIBLE);
+                        setPreviewVisible(true);
                         imageView.setImage(ImageSource.uri(finalfile.getAbsolutePath()));
                         logTextView.setKeepScreenOn(false);
                     });
                 } else {
-                    runOnUiThread(() -> imageView.setVisibility(View.GONE));
+                    runOnUiThread(() -> setPreviewVisible(false));
                 }
             }).start();
         }
@@ -291,6 +324,30 @@ public class MainActivity extends AppCompatActivity {
         f.delete();
     }
 
+    /** 把任意位置的已保存输出复制到缓存目录，供 FileProvider 安全分享。 */
+    private File prepareShareFile(String path) {
+        File original = new File(dir, path);
+        if (!outputSavePath.isEmpty()) {
+            File saved = new File(outputSavePath);
+            if (saved.isFile()) original = saved;
+        }
+        if (!original.isFile()) return null;
+
+        File copy = new File(dir, "share_output_" + original.getName());
+        try (InputStream in = new FileInputStream(original);
+             OutputStream out = new FileOutputStream(copy)) {
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) > 0) {
+                out.write(buffer, 0, read);
+            }
+            return copy;
+        } catch (IOException e) {
+            Log.e("shareImage()", "failed to copy output for sharing", e);
+            return null;
+        }
+    }
+
     public void shareImage(String path) {
         Intent share_intent = new Intent();
 
@@ -298,19 +355,30 @@ public class MainActivity extends AppCompatActivity {
         File file = null;
         if (!outputSavePath.isEmpty()) {
             file = new File(outputSavePath);
-            if (file.exists()) {
-                contentUri = FileProvider.getUriForFile(this,
-                        BuildConfig.APPLICATION_ID + ".fileprovider",
-                        file);
+            if (file.isFile()) {
+                try {
+                    contentUri = FileProvider.getUriForFile(this,
+                            BuildConfig.APPLICATION_ID + ".fileprovider",
+                            file);
+                } catch (IllegalArgumentException e) {
+                    // 用户自定义的保存目录可能不在 file_paths.xml 声明的范围内，
+                    // 回退到缓存目录中的副本，避免分享时崩溃。
+                    Log.w("shareImage()", "output path is outside configured FileProvider roots", e);
+                    contentUri = null;
+                }
             }
         }
 
         if (contentUri == null) {
-            file = new File(dir, path);
-            if (file.exists()) {
-                contentUri = FileProvider.getUriForFile(this,
-                        BuildConfig.APPLICATION_ID + ".fileprovider",
-                        file);
+            file = prepareShareFile(path);
+            if (file != null) {
+                try {
+                    contentUri = FileProvider.getUriForFile(this,
+                            BuildConfig.APPLICATION_ID + ".fileprovider",
+                            file);
+                } catch (IllegalArgumentException e) {
+                    Log.e("shareImage()", "cannot share cached copy", e);
+                }
             }
         }
 
@@ -321,7 +389,8 @@ public class MainActivity extends AppCompatActivity {
                     share_intent.setType("image/png");
                     break;
                 case "jpg":
-                    share_intent.setType("image/jpg");
+                case "jpeg":
+                    share_intent.setType("image/jpeg");
                     break;
                 case "webp":
                     share_intent.setType("image/webp");
@@ -341,7 +410,7 @@ public class MainActivity extends AppCompatActivity {
             share_intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             share_intent.putExtra(Intent.EXTRA_STREAM, contentUri);
             Log.i("shareImage()", "uri = " + contentUri);
-            startActivity(Intent.createChooser(share_intent, "Share"));
+            startActivity(Intent.createChooser(share_intent, getString(R.string.share_chooser_title)));
 
         } else {
             Toast.makeText(getApplicationContext(), R.string.output_not_exits, Toast.LENGTH_SHORT).show();
@@ -404,12 +473,33 @@ public class MainActivity extends AppCompatActivity {
         command = commandListManager.getFilteredCommands(hiddenPrograms);
         String[] displayLabels = commandListManager.getFilteredLabels(hiddenPrograms, useCustomLabel);
 
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, displayLabels);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, R.layout.item_spinner, displayLabels);
+        adapter.setDropDownViewResource(R.layout.item_spinner_dropdown);
         spinner.setAdapter(adapter);
 
-        if (selectCommand >= command.length)
-            selectCommand = Math.max(0, command.length - 1);
-        spinner.setSelection(selectCommand);
+        // 保存的是命令指纹而不是过滤后列表的下标：程序被隐藏/新增后，
+        // 同一个下标可能指向完全不同的模型。
+        selectedCommandFingerprint = mySharePerferences.getString("selectCommandFingerprint", "");
+        int restored = -1;
+        if (!selectedCommandFingerprint.isEmpty()) {
+            for (int i = 0; i < command.length; i++) {
+                if (selectedCommandFingerprint.equals(CommandListManager.commandFingerprint(command[i]))) {
+                    restored = i;
+                    break;
+                }
+            }
+        }
+        if (restored >= 0) {
+            selectCommand = restored;
+        } else {
+            int persistedIndex = mySharePerferences.getInt("selectCommand", 2);
+            selectCommand = (persistedIndex >= 0 && persistedIndex < command.length)
+                    ? persistedIndex : Math.max(0, command.length - 1);
+        }
+        restoringSelection = true;
+        if (command.length > 0)
+            spinner.setSelection(selectCommand);
+        restoringSelection = false;
 
         savePath = mySharePerferences.getString("savePath", "");
         if (savePath.isEmpty())
@@ -430,7 +520,7 @@ public class MainActivity extends AppCompatActivity {
         String action = intent.getAction();
 
         if (Intent.ACTION_SEND.equals(action)) {
-            deleteFile(inputFile);
+            beginImportBatch(1);
             Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
             inputFileName = getFileName(uri, this);
             assert inputFileName != null;
@@ -445,17 +535,106 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /** 开始一批导入：只有整批全部成功且输出存在时才对外发布就绪状态。 */
+    private synchronized void beginImportBatch(int expected) {
+        synchronized (IMPORT_LOCK) {
+            importBatchId = Math.max(importBatchId + 1, NEXT_IMPORT_BATCH_ID + 1);
+            NEXT_IMPORT_BATCH_ID = importBatchId;
+            ACTIVE_IMPORT_OWNER = this;
+        }
+        importStageRel = "import_stage_" + importBatchId;
+        expectedImports = Math.max(0, expected);
+        pendingImports = expectedImports;
+        failedImports = 0;
+        inputLoading = expectedImports > 0;
+        inputReady = false;
+        cleanupOldStages(importBatchId);
+    }
+
+    private synchronized long currentImportBatch() {
+        return importBatchId;
+    }
+
+    private synchronized String currentImportStage() {
+        return importStageRel;
+    }
+
+    private synchronized boolean isCurrentImportBatch(long batchId) {
+        return ACTIVE_IMPORT_OWNER == this && batchId == importBatchId && batchId == NEXT_IMPORT_BATCH_ID;
+    }
+
+    /** 旧 Activity 销毁后，允许已排队导入完成，但旧实例不得再发布或写 UI。 */
+    @Override
+    protected void onDestroy() {
+        synchronized (IMPORT_LOCK) {
+            if (ACTIVE_IMPORT_OWNER == this && pendingImports > 0) {
+                importStageRel = "";
+                ACTIVE_IMPORT_OWNER = null;
+            }
+        }
+        super.onDestroy();
+        if (isBound) {
+            unbindService(connection);
+            isBound = false;
+        }
+        preprocessExecutor.shutdown();
+    }
+
+    private synchronized void onImportFinished(long batchId, boolean ok) {
+        synchronized (IMPORT_LOCK) {
+            if (!isCurrentImportBatch(batchId) || pendingImports <= 0) {
+                return; // 旧批次或被另一个 Activity 接管的批次一律忽略
+            }
+            pendingImports--;
+            if (!ok) failedImports++;
+            if (pendingImports > 0) return;
+            inputLoading = false;
+            boolean allOk = failedImports == 0 && expectedImports > 0;
+            if (allOk) {
+                allOk = publishImportStage(importStageRel);
+            } else {
+                cleanupStage(importStageRel);
+            }
+            inputReady = allOk && inputFile.exists();
+            inputIsGifAnimation = inputReady && inputFile.isDirectory() && hasGifFrames(dir);
+            inputGifDelay = inputIsGifAnimation
+                    ? Math.max(1, get_gif_frame_delay(inputFile.getPath() + "/0001.png")) : 0;
+        }
+    }
+
+    /** Main 线程上的同步失败：计入当前批次。 */
+    private void onCurrentImportFinished(boolean ok) {
+        onImportFinished(currentImportBatch(), ok);
+    }
+
+    /** 统一在后台执行导入；成功/失败计入提交时所属的批次，文件写入该批次的暂存目录。 */
+    private void saveInputImageAsync(InputStream in, String path) {
+        final long batchId = currentImportBatch();
+        final String stageRel = currentImportStage();
+        preprocessExecutor.execute(() -> {
+            boolean ok = false;
+            try {
+                ok = saveInputImage(in, path, batchId, stageRel);
+            } finally {
+                onImportFinished(batchId, ok);
+            }
+        });
+    }
+
     private boolean whiteFileFromUri(Uri uri, String path) {
         if (uri != null) {
             try {
                 InputStream in = getContentResolver().openInputStream(uri);
-                if (null != in)
-                    saveInputImage(in, path);
-                else
+                if (null != in) {
+                    saveInputImageAsync(in, path);
+                } else {
+                    onCurrentImportFinished(false);
                     Toast.makeText(this, R.string.share_is_null, Toast.LENGTH_SHORT).show();
+                }
                 return true;
             } catch (IOException e) {
                 e.printStackTrace();
+                onCurrentImportFinished(false);
             }
         }
         return false;
@@ -483,6 +662,12 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
+        MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        setSupportActionBar(toolbar);
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().setSubtitle(R.string.main_subtitle);
+        }
+
         if (BuildConfig.DEBUG) {
             setTitle(getString(R.string.app_name) + " (Debug)");
         }
@@ -491,6 +676,12 @@ public class MainActivity extends AppCompatActivity {
         bindService(serviceIntent, connection, Context.BIND_AUTO_CREATE);
 
         imageView = findViewById(R.id.photo_view);
+        previewEmpty = findViewById(R.id.preview_empty);
+        View previewCard = findViewById(R.id.preview_card);
+        if (previewCard != null) {
+            // 28dp 大圆角需要裁切预览图；XML 的 clipToOutline 属性在较低版本上不生效。
+            previewCard.setClipToOutline(true);
+        }
         logTextView = findViewById(R.id.tv_log);
         searchView = findViewById(R.id.serarch_view);
 
@@ -523,21 +714,42 @@ public class MainActivity extends AppCompatActivity {
         outputFile = new File(dir, "output.png");
         outputGif = new File(dir, "output.gif");
         inputFile = new File(dir, "input.png");
+        // Activity 重建后缓存里的输入通常仍在，恢复就绪状态，避免 Run 一直被阻塞。
+        inputLoading = false;
+        inputReady = inputFile.exists();
+        synchronized (IMPORT_LOCK) {
+            // 缓存仍是唯一一份输入时仅由当前实例接管；若另一个实例正在导入，保持未就绪。
+            if (inputReady && ACTIVE_IMPORT_OWNER == null) ACTIVE_IMPORT_OWNER = this;
+            if (ACTIVE_IMPORT_OWNER != null && ACTIVE_IMPORT_OWNER != this) inputReady = false;
+        }
+        inputIsGifAnimation = inputReady && inputFile.isDirectory() && hasGifFrames(dir);
+        inputGifDelay = inputIsGifAnimation
+                ? Math.max(1, get_gif_frame_delay(dir + "/input.png/0001.png")) : 0;
         titleFile = new File(dir, "img/realsr.png");
         showImage(titleFile, getString(R.string.default_log));
 
-        if (version != BuildConfig.VERSION_CODE) {
-            // dir 来自应用缓存目录，参数来源可信
-            run_command("cd " + dir + ";" + CMD_CP_LIB_OPENCL + " chmod +x *");
-        } else {
-            run_command("chmod +x " + dir + " -R");
-        }
+        // 这些 chmod / cp 命令会等待子进程结束，放到后台线程执行，避免启动阶段阻塞 UI。
+        preprocessExecutor.execute(() -> {
+            if (version != BuildConfig.VERSION_CODE) {
+                // dir 来自应用缓存目录，参数来源可信
+                run_command("cd " + dir + ";" + CMD_CP_LIB_OPENCL + " chmod +x *");
+            } else {
+                run_command("chmod +x " + dir + " -R");
+            }
+        });
 
         spinner = findViewById(R.id.spinner);
         spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
                 selectCommand = pos;
+                if (!restoringSelection && command != null && pos >= 0 && pos < command.length) {
+                    selectedCommandFingerprint = CommandListManager.commandFingerprint(command[pos]);
+                    getSharedPreferences("config", Activity.MODE_PRIVATE).edit()
+                            .putString("selectCommandFingerprint", selectedCommandFingerprint)
+                            .putInt("selectCommand", pos)
+                            .apply();
+                }
                 Log.i("setOnItemSelectedListener", "select " + pos);
             }
 
@@ -553,6 +765,9 @@ public class MainActivity extends AppCompatActivity {
             public boolean onQueryTextSubmit(String query) {
 
                 String q = searchView.getQuery().toString().trim();
+
+                if (blockIfInputNotReady(q))
+                    return false;
 
                 if (!run_fake_command(q)) {
                     stopCommand();
@@ -571,7 +786,7 @@ public class MainActivity extends AppCompatActivity {
                     return true;
                 }
                 if (imageView.getVisibility() == View.VISIBLE)
-                    imageView.setVisibility(View.GONE);
+                    setPreviewVisible(false);
                 return true;
             }
         });
@@ -605,8 +820,11 @@ public class MainActivity extends AppCompatActivity {
                 }
                 return;
             }
-            run_command(saveOutputCmd());
-            checkSaveOutput();
+            String exportCmd = saveOutputCmd();
+            preprocessExecutor.execute(() -> {
+                run_command(exportCmd);
+                runOnUiThread(this::checkSaveOutput);
+            });
         });
 
         findViewById(R.id.btn_run).setOnClickListener(view -> {
@@ -639,6 +857,9 @@ public class MainActivity extends AppCompatActivity {
                         }
                     }
                 }
+
+                if (blockIfInputNotReady(cmd.toString()))
+                    return;
 
                 deleteFile(outputFile);
                 if (inputIsGifAnimation) {
@@ -674,15 +895,6 @@ public class MainActivity extends AppCompatActivity {
         readFileFromShare();
     }
 
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        if (isBound) {
-            unbindService(connection);
-            isBound = false;
-        }
-    }
-
     private void requirePremision() {
         if (ContextCompat.checkSelfPermission(this,
                 Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
@@ -705,7 +917,7 @@ public class MainActivity extends AppCompatActivity {
             @NonNull int[] grantResults) {
         if (requestCode == MY_PERMISSIONS_REQUEST) {
             if (grantResults[0] != PackageManager.PERMISSION_GRANTED) {
-                Toast.makeText(MainActivity.this, "Permission Denied", Toast.LENGTH_SHORT).show();
+                Toast.makeText(MainActivity.this, R.string.permission_denied, Toast.LENGTH_SHORT).show();
             }
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
@@ -715,7 +927,8 @@ public class MainActivity extends AppCompatActivity {
     private void handleSelectedImages(List<Uri> uris) {
         if (uris == null || uris.isEmpty())
             return;
-        deleteFile(inputFile);
+        reservedInputNames.clear();
+        beginImportBatch(uris.size());
         if (uris.size() == 1) {
             Uri url = uris.get(0);
             {
@@ -726,21 +939,24 @@ public class MainActivity extends AppCompatActivity {
 
                 try {
                     in = getContentResolver().openInputStream(url);
-                    if (null != in)
-                        saveInputImage(in, "");
-                    else
-                        Toast.makeText(this, "input == null", Toast.LENGTH_SHORT).show();
+                    if (null != in) {
+                        saveInputImageAsync(in, "");
+                    } else {
+                        onCurrentImportFinished(false);
+                        Toast.makeText(this, R.string.input_null, Toast.LENGTH_SHORT).show();
+                    }
                 } catch (Exception e) {
                     e.printStackTrace();
+                    onCurrentImportFinished(false);
                     return;
                 }
             }
             return;
         }
 
-        inputFile.mkdirs();
         outputFile.delete();
 
+        final String stageRel = currentImportStage();
         SimpleDateFormat f = new SimpleDateFormat("MMdd_HHmmss");
         String time = f.format(new Date());
         for (int i = 0; i < uris.size(); i++) {
@@ -760,16 +976,25 @@ public class MainActivity extends AppCompatActivity {
                     inputFileName = time + "_" + inputFileName;
                     break;
             }
-            String inputFilePath = String.format("%s/input.png/%s.png", dir, inputFileName);
+            // 复制是在后台排队执行的，仅检查文件是否存在不足以防冲突：
+            // 必须在入队时就把文件名预约下来，否则两个同名文件会互相覆盖。
+            String baseName = inputFileName;
+            String candidate = baseName;
+            File target;
             int j = 0;
-            while (new File(inputFilePath).exists()) {
+            while (true) {
+                target = new File(dir, stageRel + "/input.png/" + candidate + ".png");
+                if (!reservedInputNames.contains(candidate) && !target.exists()) {
+                    reservedInputNames.add(candidate);
+                    break;
+                }
                 j++;
-                inputFilePath = dir + "/input.png/" + inputFileName + "_" + j + ".png";
+                candidate = baseName + "_" + j;
             }
-            whiteFileFromUri(uri, inputFilePath);
+            whiteFileFromUri(uri, target.getAbsolutePath());
         }
-        int inputFileSize = inputFile.listFiles().length;
-        logTextView.setText(String.format(getString(R.string.input_file_size), inputFileSize));
+        // 写入发生在后台，这里显示本批次预期数量而不是尚未发布的暂存目录内容。
+        logTextView.setText(String.format(getString(R.string.input_file_size), uris.size()));
     }
 
     @Override
@@ -779,26 +1004,34 @@ public class MainActivity extends AppCompatActivity {
             Uri url = data.getData();
 
             if (requestCode == SELECT_IMAGE && null != url) {
-                deleteFile(inputFile);
+                beginImportBatch(1);
                 inputFileName = getFileName(url, this).replaceFirst("\\.[^.]+$", "");
                 Log.i("input file name", inputFileName);
                 InputStream in;
 
                 try {
                     in = getContentResolver().openInputStream(url);
-                    if (null != in)
-                        saveInputImage(in, "");
-                    else
-                        Toast.makeText(this, "input == null", Toast.LENGTH_SHORT).show();
+                    if (null != in) {
+                        saveInputImageAsync(in, "");
+                    } else {
+                        onCurrentImportFinished(false);
+                        Toast.makeText(this, R.string.input_null, Toast.LENGTH_SHORT).show();
+                    }
                 } catch (Exception e) {
                     e.printStackTrace();
+                    onCurrentImportFinished(false);
                     return;
                 }
             } else if (requestCode == SELECT_MULTI_IMAGE) {
                 List<Uri> imageUris = new ArrayList<>();
                 ClipData clipData = data.getClipData();
-                for (int i = 0; i < clipData.getItemCount(); i++) {
-                    imageUris.add(clipData.getItemAt(i).getUri());
+                if (clipData != null) {
+                    for (int i = 0; i < clipData.getItemCount(); i++) {
+                        imageUris.add(clipData.getItemAt(i).getUri());
+                    }
+                } else if (url != null) {
+                    // 某些文件管理器即使只选了一张图也只返回 getData()。
+                    imageUris.add(url);
                 }
                 handleSelectedImages(imageUris);
             }
@@ -822,36 +1055,43 @@ public class MainActivity extends AppCompatActivity {
             // dir 来自应用缓存目录，参数来源可信；path 为用户文件需转义
             String cmd = "cd " + dir + "; export LD_LIBRARY_PATH=" + dir
                     + "; ./magick identify -format \"%T \" " + ShellUtils.escapeShellArgument(path) + " ";
-            os.write((cmd + "\n").getBytes());
-            os.write("exit\n".getBytes());
+            os.write((cmd + "\n").getBytes(StandardCharsets.UTF_8));
+            os.write("exit\n".getBytes(StandardCharsets.UTF_8));
             os.flush();
             os.close();
 
-            BufferedReader br = new BufferedReader(new InputStreamReader(process.getInputStream()));
+            BufferedReader br = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
             while ((result = br.readLine()) != null) {
                 con.append(result);
                 con.append('\n');
             }
-            process.waitFor();
+            if (process.waitFor() != 0) {
+                Log.w("get_gif_frame_delay()", "magick failed; result=" + con);
+                return -1;
+            }
 
         } catch (Exception e) {
-            // TODO Auto-generated catch block
             e.printStackTrace();
-
             Log.d("get_gif_frame_delay()", "crash; result=" + con);
             return -1;
         }
 
-        String[] data = con.toString().strip().split("\\s+");
-        if (data.length < 2)
+        // 诊断信息可能与数值一起输出到 stdout，必须逐项校验，不能让非数字导致崩溃。
+        List<Integer> delays = new ArrayList<>();
+        for (String token : con.toString().trim().split("\\s+")) {
+            if (token.isEmpty()) continue;
+            try {
+                delays.add(Integer.valueOf(token));
+            } catch (NumberFormatException ignored) {
+                // 忽略 magick / shell 混入的警告文本
+            }
+        }
+        if (delays.size() < 2)
             return 0;
 
-        int avg = Integer.parseInt(data[1]);
-        int dif = 0;
-        for (String s : data) {
-            dif += (Integer.parseInt(s) - avg);
-        }
-        avg = avg + dif / data.length;
+        long sum = 0;
+        for (int delay : delays) sum += delay;
+        int avg = (int) (sum / delays.size());
 
         Log.d("get_gif_frame_delay()", "finish; result=" + con);
         return avg;
@@ -878,55 +1118,58 @@ public class MainActivity extends AppCompatActivity {
             if (command.startsWith("./magick")) {
                 // dir 来自应用缓存目录，参数来源可信
                 String magickCmd = "cd " + dir + "; export LD_LIBRARY_PATH=" + dir + "; " + command;
-                os.write((magickCmd + "\n").getBytes());
+                os.write((magickCmd + "\n").getBytes(StandardCharsets.UTF_8));
             } else {
-                os.write((command + "\n").getBytes());
+                os.write((command + "\n").getBytes(StandardCharsets.UTF_8));
             }
-            os.write("exit\n".getBytes());
+            os.write("exit\n".getBytes(StandardCharsets.UTF_8));
             os.flush();
             os.close();
 
-            BufferedReader br = new BufferedReader(new InputStreamReader(process.getInputStream()));
+            BufferedReader br = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
             while ((result = br.readLine()) != null) {
                 con.append(result);
                 con.append('\n');
             }
 
-            process.waitFor();
+            int exitCode = process.waitFor();
+            Log.d("run_command", "command=" + command + "; exit=" + exitCode + "; result=" + con);
+            // 必须返回真实退出码：否则 run_command("false") 也会报成功，导致转换失败
+            // 仍对外发布就绪状态（缺失输出或空 GIF 帧目录）。
+            return exitCode == 0;
 
         } catch (Exception e) {
             e.printStackTrace();
             Log.d("run_command", "command=" + command + "; crash; result=" + con);
             return false;
         }
-
-        Log.d("run_command", "command=" + command + "; finish; result=" + con);
-        return true;
     }
 
     private String progressText = "";
 
     // 主要的运行命令的方式
     public synchronized boolean run20(@NonNull String cmd, boolean bench_mark_mode, boolean sr) {
-        newTask = false;
         Log.i("run20", "cmd = " + cmd);
         final long timeStart = System.currentTimeMillis();
         boolean export_dir = false;
 
         String finalCmd = cmd;
+        // 用解析后的参数值判断，支持 -i "input.png" -o "output.png" 等带引号写法；
+        // 原始前缀匹配（如 "./magick input"）在输入被加引号时会失配。
+        final List<String> parsedArgs = ShellUtils.getArgumentValues(cmd);
         if (cmd.startsWith("./realsr-ncnn")
                 || cmd.startsWith("./mnnsr-ncnn")
                 || cmd.startsWith("./srmd-ncnn")
                 || cmd.startsWith("./realcugan-ncnn")
                 || cmd.startsWith("./resize-ncnn")
                 || cmd.startsWith("./waifu2x-ncnn")
-                || cmd.startsWith("./magick input")
+                || (cmd.startsWith("./magick") && parsedArgs.contains("input.png"))
                 || cmd.startsWith("./Anime4k")) {
-            if (cmd.contains(" input.png ") && cmd.contains(" output.png")) {
+            if (parsedArgs.contains("input.png") && parsedArgs.contains("output.png")) {
                 if (inputFile.isDirectory() && !inputIsGifAnimation) {
                     export_dir = true;
                     String safeSavePath = ShellUtils.escapeShellArgument(savePath);
-                    finalCmd = cmd.replace(" output.png ", " " + safeSavePath + " ");
+                    finalCmd = ShellUtils.replaceArgumentValue(cmd, "output.png", safeSavePath);
                     String[] dirFormats = getResources().getStringArray(R.array.dir_output_format);
                     if (dirOutputFormat > 0 && dirOutputFormat < dirFormats.length) {
                         if (!finalCmd.contains(" -f ") && finalCmd.matches("./(realsr|srmd|waifu2x|realcugan|mnnsr)-ncnn.*")) {
@@ -937,7 +1180,8 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
 
-                if (cmd.startsWith("./magick input.png") || cmd.startsWith("./resize-ncnn -i input.png")) {
+                if ((cmd.startsWith("./magick") || cmd.startsWith("./resize-ncnn"))
+                        && parsedArgs.contains("input.png")) {
                     Log.i("run20", "deleteFile " + outputFile);
                     deleteFile(outputFile);
                 }
@@ -971,7 +1215,7 @@ public class MainActivity extends AppCompatActivity {
             } else if (cmd.matches(".*waifu2x.+models-(cugan|cunet|upconv).*")) {
                 modelName = cmd.replaceFirst(".*waifu2x.+models-(cugan|cunet|upconv_7_photo|upconv_7_anime).*",
                         "Waifu2x-$1");
-            } else if (cmd.startsWith("./magick input")) {
+            } else if (cmd.startsWith("./magick") && parsedArgs.contains("input.png")) {
                 if (cmd.contains("-filter"))
                     modelName = cmd.replaceFirst(".*-filter\\s+(\\w+).+", "Magick-$1");
                 else
@@ -989,7 +1233,7 @@ public class MainActivity extends AppCompatActivity {
 
         final boolean run_ncnn = bench_mark_mode || !modelName.equals("SR");
         boolean export_one_file = run_ncnn && (autoSave || (inputFile.isDirectory() && inputIsGifAnimation))
-                && cmd.contains("output.png");
+                && ShellUtils.containsArgumentValue(cmd, "output.png");
         if (bench_mark_mode) {
             export_one_file = false;
             runOnUiThread(() -> {
@@ -1017,38 +1261,53 @@ public class MainActivity extends AppCompatActivity {
         final boolean final_export_dir = export_dir;
 
         progressLogHelper = new ProgressLogHelper();
+        // 捕获本次任务的日志助手，避免新任务替换字段后旧回调写错地方。
+        final ProgressLogHelper taskLog = progressLogHelper;
+        final String runModelName = modelName;
 
         if (isBound && processingService != null) {
             progressLogHelper.reset();
-            processingService.startTask(executionCmd, dir, notify, new ImageProcessor.ProcessCallback() {
+            final ProcessingService svc = processingService;
+            final long[] taskToken = new long[1];
+            svc.startTask(executionCmd, dir, notify, taskToken, new ImageProcessor.ProcessCallback() {
                 @Override
                 public void onProgress(String line) {
-                    progressLogHelper.appendLine(line);
-
+                    // 日志的写入与读取都放在 UI 线程，避免跨线程访问 StringBuilder。
                     runOnUiThread(() -> {
-                        logTextView.setText(progressLogHelper.getDisplayText());
-                        if (progressLogHelper.hasProgress()) {
-                            menuProgress.setTitle(progressLogHelper.getProgressText());
+                        if (!svc.isCurrentTask(taskToken[0])) return;
+                        // 诊断行不能因为 normal completion 先清掉 active token 而丢失。
+                        taskLog.appendLine(line);
+                        if (!svc.isActiveTask(taskToken[0])) return;
+                        logTextView.setText(taskLog.getDisplayText());
+                        if (taskLog.hasProgress() && menuProgress != null) {
+                            menuProgress.setTitle(taskLog.getProgressText());
                         }
                     });
                 }
 
                 @Override
                 public void onCompleted(String result, boolean success) {
-                    String logResult = progressLogHelper.getCompletionSummary(success, modelName, run_ncnn);
-
-                    if (bench_mark_mode) {
-                        logResult = logResult.replace("\n", String.format(", Benchmark run on %s\n%s",
-                                DeviceInfo.getConfigStr(useCPU, tileSize), DeviceInfo.getInfo(MainActivity.this)));
-                    }
-
-                    progressLogHelper.appendLine(logResult);
-                    String finalLog = progressLogHelper.getFullLog();
-                    log = finalLog;
-
+                    // 收尾日志也放到 UI 队列，确保排在前面的进度 append 先执行，
+                    // 不会因工作线程提前快照而丢失诊断输出。
                     runOnUiThread(() -> {
+                        if (!svc.isCurrentTask(taskToken[0])) return;
+                        if (result != null && !result.trim().isEmpty()) {
+                            taskLog.appendLine(result);
+                        }
+                        String logResult = taskLog.getCompletionSummary(success, runModelName, run_ncnn);
+
+                        if (bench_mark_mode) {
+                            logResult = logResult.replace("\n", String.format(", Benchmark run on %s\n%s",
+                                    DeviceInfo.getConfigStr(useCPU, tileSize), DeviceInfo.getInfo(MainActivity.this)));
+                        }
+
+                        taskLog.appendLine(logResult);
+                        String finalLog = taskLog.getFullLog();
+                        log = finalLog;
+
                         logTextView.setText(finalLog);
-                        menuProgress.setTitle(success ? DONE : ERR);
+                        if (menuProgress != null)
+                            menuProgress.setTitle(success ? DONE : ERR);
                         boolean forceShow = !success && notify == 3;
                         sendNotification(MainActivity.this, success ? DONE : ERR, forceShow);
 
@@ -1088,20 +1347,25 @@ public class MainActivity extends AppCompatActivity {
                                 if (outputFile.exists() && outputFile.isFile()) {
                                     updateImage(dir + "/output.png", String.format("%s\n%s", getString(R.string.hr), log),
                                             false);
-                                } else if (inputIsGifAnimation && outputFile.exists() && outputFile.isDirectory()
-                                        && outputFile.listFiles().length > 1) {
-                                    updateImage(outputFile.listFiles()[0].getPath(),
-                                            String.format("%s\n%s", getString(R.string.hr), log), false);
+                                } else if (inputIsGifAnimation && outputFile.isDirectory()) {
+                                    File[] gifFrames = outputFile.listFiles();
+                                    if (gifFrames != null && gifFrames.length > 1) {
+                                        updateImage(gifFrames[0].getPath(),
+                                                String.format("%s\n%s", getString(R.string.hr), log), false);
+                                    } else {
+                                        updateImage(dir + "/input.png", String.format("%s\n%s", getString(R.string.lr), log),
+                                                false);
+                                    }
                                 } else {
                                     updateImage(dir + "/input.png", String.format("%s\n%s", getString(R.string.lr), log),
                                             false);
                                 }
                             }
                             if (!effectivelyFinalCmd.contains("output.png"))
-                                imageView.setVisibility(View.GONE);
+                                setPreviewVisible(false);
                         } else {
                             if (!effectivelyFinalCmd.contains("output.png"))
-                                imageView.setVisibility(View.GONE);
+                                setPreviewVisible(false);
                         }
                     });
                 }
@@ -1109,7 +1373,9 @@ public class MainActivity extends AppCompatActivity {
                 @Override
                 public void onError(String error) {
                     runOnUiThread(() -> {
-                        logTextView.append("\nError: " + error);
+                        if (!svc.isCurrentTask(taskToken[0])) return;
+                        logTextView.append("\n" + getString(R.string.error_prefix) + error);
+                        if (menuProgress != null) menuProgress.setTitle(ERR);
                         sendNotification(MainActivity.this, ERR, true);
 
                         if (keepScreen) {
@@ -1117,22 +1383,63 @@ public class MainActivity extends AppCompatActivity {
                         }
                     });
                 }
+
+                @Override
+                public void onCancelled() {
+                    runOnUiThread(() -> {
+                        if (!svc.isCurrentTask(taskToken[0])) return;
+                        logTextView.append("\n" + getString(R.string.batch_stopped));
+                        if (menuProgress != null) menuProgress.setTitle("");
+                        if (keepScreen) {
+                            logTextView.setKeepScreenOn(false);
+                        }
+                    });
+                }
             });
         } else {
-            Toast.makeText(this, "Service not bound", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.service_not_bound, Toast.LENGTH_SHORT).show();
             return false;
         }
 
         return true;
     }
 
+    /** 处理依赖 input.png 的命令前，确保后台导入已完成。
+     * 输出标记本身不是就绪证明：只有先写入 input.png 的同一段命令才可豁免。
+     */
+    private boolean blockIfInputNotReady(String cmd) {
+        if (cmd == null) return false;
+        if (!(inputLoading || !inputReady)) return false;
+        boolean usesInputAsSource = false;
+        boolean inputAvailable = false;
+        for (java.util.List<String> args : ShellUtils.getArgumentGroups(cmd)) {
+            boolean producesInput = false;
+            for (int i = 0; i < args.size(); i++) {
+                if (!"input.png".equals(args.get(i))) continue;
+                String prev = i > 0 ? args.get(i - 1) : "";
+                if ("-o".equals(prev) || "--output".equals(prev)) {
+                    producesInput = true;
+                } else if (!inputAvailable) {
+                    usesInputAsSource = true;
+                }
+            }
+            // 一段命令若同时读取和写入 input.png，写入不能反向证明读取已就绪。
+            if (producesInput && !usesInputAsSource && args.size() > 2) inputAvailable = true;
+        }
+        if (usesInputAsSource && !inputAvailable) {
+            Toast.makeText(this,
+                    inputLoading ? R.string.input_loading : R.string.input_not_ready,
+                    Toast.LENGTH_SHORT).show();
+            return true;
+        }
+        return false;
+    }
+
     private void stopCommand() {
         if (isBound && processingService != null) {
+            // UI 状态由 ProcessCallback.onCancelled() 统一清理。
             processingService.cancelTask();
-            if (menuProgress != null)
-                menuProgress.setTitle("");
         }
-        newTask = true;
     }
 
     private boolean inputIsGifAnimation;
@@ -1145,16 +1452,26 @@ public class MainActivity extends AppCompatActivity {
      * @param path 输出的文件路径，路径为空时保存为input.png
      * @return 是否保存成功
      */
-    private boolean saveInputImage(@NonNull InputStream in, String path) {
+    private boolean saveInputImage(@NonNull InputStream in, String path, long batchId, String stageRel) {
 
         Log.i("saveInputImage", "start ");
+        // 批次已被替换则绝不写文件：旧 worker 不能破坏新批次的暂存/发布结果。
+        if (!isCurrentImportBatch(batchId) || stageRel == null || stageRel.isEmpty()) {
+            closeQuietly(in);
+            return false;
+        }
+        final String stageRoot = dir + "/" + stageRel;
+        new File(stageRoot).mkdirs();
         inputIsGifAnimation = false;
         boolean inputOneImage = false;
         if (path.isEmpty()) {
             inputOneImage = true;
-            path = dir + "/input.png";
+            path = stageRoot + "/input.png";
         }
         File file = new File(path);
+        // 多图导入的目标位于暂存目录的 input.png/ 下，需先建立父目录。
+        File parent = file.getParentFile();
+        if (parent != null) parent.mkdirs();
 
         if (file.exists()) {
             file.delete();
@@ -1170,7 +1487,7 @@ public class MainActivity extends AppCompatActivity {
                 if (prePng) {
                     match = PreprocessToPng.match(buffer);
                     if (match >= 0) {
-                        file = new File(dir + "/tmp");
+                        file = new File(stageRoot + "/tmp");
                         if (file.exists()) {
                             file.delete();
                         }
@@ -1180,7 +1497,9 @@ public class MainActivity extends AppCompatActivity {
 
             file.createNewFile();
             OutputStream outStream = new FileOutputStream(file);
-            outStream.write(buffer, 0, read);
+            if (read > 0) {
+                outStream.write(buffer, 0, read);
+            }
 
             while ((read = in.read(buffer)) != -1) {
                 outStream.write(buffer, 0, read);
@@ -1191,43 +1510,144 @@ public class MainActivity extends AppCompatActivity {
 
             if (match >= 0) {
                 if (PreprocessToPng.isHeif(match) || PreprocessToPng.isAVIF(match)) {
-                    Bitmap bitmap = BitmapFactory.decodeFile(dir + "/tmp");
+                    Bitmap bitmap = BitmapFactory.decodeFile(stageRoot + "/tmp");
+                    if (bitmap == null) {
+                        Log.e("saveInputImage", "cannot decode HEIF/AVIF input");
+                        closeQuietly(in);
+                        return false;
+                    }
 
-                    try {
-                        FileOutputStream out = new FileOutputStream(path);
+                    try (FileOutputStream out = new FileOutputStream(path)) {
                         bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
                         out.flush();
-                        out.close();
                     } catch (IOException e) {
                         e.printStackTrace();
+                        closeQuietly(in);
+                        return false;
                     }
                 } else if (preFrame && inputOneImage && PreprocessToPng.isGIF(match)) {
                     // 如果输入一个文件，且文件为多帧gif，则预处理为多个图片
-                    inputGifDelay = get_gif_frame_delay(dir + "/tmp");
+                    inputGifDelay = get_gif_frame_delay(stageRoot + "/tmp");
                     inputIsGifAnimation = inputGifDelay > 0;
                     Log.i("inputGifDelay", "" + inputGifDelay + ", " + inputIsGifAnimation);
+                    boolean converted;
                     if (inputIsGifAnimation) {
-                        deleteFile(inputFile);
-                        inputFile.mkdirs();
-                        run_command("./magick tmp -coalesce -delay 0 input.png/%04d.png");
-                    } else
-                        run_command("./magick tmp " + ShellUtils.escapeShellArgument(path));
+                        File stagedFrames = new File(stageRoot + "/input.png");
+                        deleteFile(stagedFrames);
+                        stagedFrames.mkdirs();
+                        converted = run_command("./magick " + stageRel + "/tmp -coalesce -delay 0 "
+                                + stageRel + "/input.png/%04d.png") && hasGifFrames(stageRoot);
+                    } else {
+                        converted = run_command("./magick " + stageRel + "/tmp "
+                                + ShellUtils.escapeShellArgument(path));
+                    }
+                    if (!converted) {
+                        closeQuietly(in);
+                        return false;
+                    }
                 } else {
-                    run_command("./magick tmp " + ShellUtils.escapeShellArgument(path));
+                    if (!run_command("./magick " + stageRel + "/tmp "
+                            + ShellUtils.escapeShellArgument(path))) {
+                        closeQuietly(in);
+                        return false;
+                    }
                 }
             }
 
         } catch (IOException e) {
             e.printStackTrace();
+            closeQuietly(in);
             return false;
         }
-        try {
-            in.close();
-        } catch (Exception e) {
-            e.printStackTrace();
+        closeQuietly(in);
+        if (!isCurrentImportBatch(batchId)) {
+            return false;
         }
         updateImage(dir + "/input.png", getString(R.string.lr), false);
         return true;
+    }
+
+    /** 整批成功后才把暂存目录发布为规范的 input.png（文件/目录）。 */
+    private boolean publishImportStage(String stageRel) {
+        if (stageRel == null || stageRel.isEmpty()) return false;
+        File staged = new File(dir, stageRel + "/input.png");
+        if (!staged.exists()) return false;
+        File target = new File(dir, "input.png");
+        deleteFile(target);
+        boolean ok = staged.renameTo(target);
+        if (!ok) {
+            // 跨文件系统时 renameTo 可能失败，退化为递归复制。
+            if (!copyRecursive(staged, target)) {
+                return false;
+            }
+            deleteFile(staged);
+        }
+        cleanupStage(stageRel);
+        return ok && target.exists();
+    }
+
+    private void cleanupStage(String stageRel) {
+        if (stageRel != null && !stageRel.isEmpty()) {
+            deleteFile(new File(dir, stageRel));
+        }
+    }
+
+    private void cleanupOldStages(long currentId) {
+        File[] stages = new File(dir).listFiles((d, name) -> name.startsWith("import_stage_"));
+        if (stages == null) return;
+        for (File stage : stages) {
+            try {
+                long id = Long.parseLong(stage.getName().substring("import_stage_".length()));
+                if (id < currentId) deleteFile(stage);
+            } catch (NumberFormatException ignored) {
+                deleteFile(stage);
+            }
+        }
+    }
+
+    private static boolean copyRecursive(File src, File dst) {
+        if (src.isDirectory()) {
+            if (!dst.exists() && !dst.mkdirs()) return false;
+            File[] children = src.listFiles();
+            if (children == null) return false;
+            for (File child : children) {
+                if (!copyRecursive(child, new File(dst, child.getName()))) return false;
+            }
+            return true;
+        }
+        try (java.io.InputStream in = new java.io.FileInputStream(src);
+             java.io.OutputStream out = new java.io.FileOutputStream(dst)) {
+            byte[] buf = new byte[8192];
+            int r;
+            while ((r = in.read(buf)) != -1) out.write(buf, 0, r);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** GIF 多帧转换后必须真的产出帧文件，否则视为转换失败。 */
+    private boolean hasGifFrames(String stageRoot) {
+        File framesDir = new File(stageRoot + "/input.png");
+        if (!framesDir.isDirectory()) return false;
+        File[] frames = framesDir.listFiles((d, name) -> new File(d, name).isFile() && name.toLowerCase().endsWith(".png"));
+        return frames != null && frames.length > 0;
+    }
+
+    private static void closeQuietly(InputStream in) {
+        if (in != null) {
+            try {
+                in.close();
+            } catch (IOException ignored) {
+                // 关闭失败无需中断流程
+            }
+        }
+    }
+
+    /** 预览区只在“图片可见”与“空状态”之间切换，避免卡片残留空白。 */
+    private void setPreviewVisible(boolean visible) {
+        if (imageView != null) imageView.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (previewEmpty != null) previewEmpty.setVisibility(visible ? View.GONE : View.VISIBLE);
     }
 
     private void updateImage(final String path, String text, boolean keepScreen) {
@@ -1236,17 +1656,18 @@ public class MainActivity extends AppCompatActivity {
         runOnUiThread(() -> {
             if (file.exists()) {
                 if (file.isDirectory()) {
-                    if (file.listFiles().length > 0) {
-                        imageView.setVisibility(View.VISIBLE);
-                        imageView.setImage(ImageSource.uri(file.listFiles()[0].getPath()));
+                    File[] children = file.listFiles();
+                    if (children != null && children.length > 0) {
+                        setPreviewVisible(true);
+                        imageView.setImage(ImageSource.uri(children[0].getPath()));
                         Log.i("saveInputImage", "finish, directory");
                     } else {
-                        imageView.setVisibility(View.GONE);
+                        setPreviewVisible(false);
                         Log.i("saveInputImage", "finish, empty directory");
                     }
                     logTextView.setText(text);
                 } else {
-                    imageView.setVisibility(View.VISIBLE);
+                    setPreviewVisible(true);
                     imageView.setImage(ImageSource.uri(path));
                     logTextView.setText(getImageResolation(file, text));
                     Log.i("saveInputImage", "finish, file");
@@ -1282,7 +1703,7 @@ public class MainActivity extends AppCompatActivity {
             showImage(file, getString(R.string.show) + path);
 
         } else if (q.equals("none")) {
-            showImage(null, getString(R.string.menu_reset_cache));
+            showImage(null, getString(R.string.none_cleared));
         } else if (q.equals(CMD_RESET_CACHE)) {
             showImage(null, getString(R.string.menu_reset_cache) + "...");
             return false;
@@ -1293,21 +1714,21 @@ public class MainActivity extends AppCompatActivity {
 
     private void showImage(File file, String info) {
         if (file == null) {
-            imageView.setVisibility(View.GONE);
+            setPreviewVisible(false);
             logTextView.setText(info);
         } else if (file.exists() && (!file.isDirectory())) {
-            imageView.setVisibility(View.VISIBLE);
+            setPreviewVisible(true);
             imageView.setImage(ImageSource.uri(file.getAbsolutePath()));
             logTextView.setText(getImageResolation(file, info));
         } else if (file.isDirectory()) {
-            imageView.setVisibility(View.GONE);
+            setPreviewVisible(false);
             File[] files = file.listFiles();
-            if (files.length < 1) {
+            if (files == null || files.length < 1) {
                 logTextView.setText(getString(R.string.image_not_exists));
             } else
                 logTextView.setText(getString(R.string.image_is_directory));
         } else {
-            imageView.setVisibility(View.GONE);
+            setPreviewVisible(false);
             logTextView.setText(getString(R.string.image_not_exists));
         }
     }
