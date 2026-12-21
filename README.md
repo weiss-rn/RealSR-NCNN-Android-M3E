@@ -2,7 +2,7 @@
 
 [中文说明](README_CHS.md)
 
-> This is fork of RealSR-NCNN-Android, with Material 3 Expressive UI Change. Alongside some additional changes.
+> This is fork of RealSR-NCNN-Android, with Material 3 Expressive UI Change. Alongside some additional changes. There's also Rust port of the CLI but that's not finished.
 
 RealSR-NCNN-Android is an Android app for image super-resolution, built on top of
 [Waifu2x-NCNN](https://github.com/nihui/waifu2x-ncnn-vulkan),
