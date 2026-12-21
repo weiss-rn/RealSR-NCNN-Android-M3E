@@ -1,0 +1,32 @@
+[package]
+name = "realsr-ncnn"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+
+[dependencies]
+anyhow = "1"
+crossbeam-channel = "0.5"
+walkdir = "2"
+chrono = "0.4"
+
+[dependencies.clap]
+version = "4"
+features = ["derive"]
+
+[dependencies.image]
+version = "0.25"
+default-features = false
+features = [
+    "jpeg",
+    "png",
+    "webp",
+    "bmp",
+    "tiff"
+]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
